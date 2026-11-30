@@ -574,15 +574,17 @@ var CHANNEL_OUTPUT = [
   s("description", "Description"),
   s("type", "Type (website, social, promoter, affiliate, api, seller, other)"),
   s("status", "Status (active, inactive)"),
-  b("isPublic", "Public in the marketplace"),
+  b("isPublic", "Public in the marketplace (the owner's switch; before Cohost approves the channel it is a listing request)"),
+  b("publicApproved", "Approved by Cohost for the marketplace (listed = public and approved)"),
   s("code", "Attribution code"),
   a("tags", "Tags"),
-  o("listingOptions", "Listing options (description formats, fees, extra listings, properties)"),
+  o("listingOptions", "Listing options (description formats, fees, extra listings, bulk listings, properties)"),
+  b("listingOptions.allowBulkListings", "Organizers may add several events at once"),
   o("pricing", "Default pricing for your own events' listings that set none"),
   s("pricing.formulaId", "Default price formula ID"),
   n("pricing.markupPercent", "Default markup %"),
-  s("logo.url", "Logo (marketplace branding)"),
-  s("brandColor", "Brand color (marketplace branding)"),
+  s("logo.url", "Logo (needed before the channel goes public)"),
+  s("brandColor", "Brand color"),
   s("companyId", "Company ID"),
   s("created", "Created (UTC)"),
   s("changed", "Changed (UTC)")
@@ -2207,14 +2209,14 @@ var createChannel = {
       label: "Public in the marketplace",
       type: "boolean",
       default: false,
-      hint: "Other organizers can find the channel and apply to list their events on it. Needs the channel's marketplace branding first: a logo and a brand color (fields: logo, brandColor)."
+      hint: "Listed in the marketplace, where other organizers apply to list their events on it, once Cohost approves the channel; until then it is a listing request. Needs a logo first (field: logo)."
     },
     ...DEFAULT_PRICING_PARAMS,
     {
       key: "fields",
       label: "Other fields",
       type: "json",
-      hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true } }.'
+      hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true, "allowBulkListings": true } }.'
     }
   ],
   output: CHANNEL_OUTPUT,
@@ -2256,7 +2258,7 @@ var updateChannel = {
       key: "isPublic",
       label: "Public in the marketplace",
       type: "boolean",
-      hint: "Making it public (or asking to) needs the channel's marketplace branding first: a logo and a brand color."
+      hint: "The channel's public/private switch. Before Cohost approves the channel, public is a listing request; once approved, it lists and unlists the channel with no new approval. Turning it on needs a logo first."
     },
     ...DEFAULT_PRICING_PARAMS,
     {
@@ -2269,7 +2271,7 @@ var updateChannel = {
       key: "changes",
       label: "Other changes",
       type: "json",
-      hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true } }.'
+      hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true, "allowBulkListings": true } }.'
     }
   ],
   output: CHANNEL_OUTPUT,
