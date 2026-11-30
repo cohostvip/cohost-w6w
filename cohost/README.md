@@ -241,8 +241,12 @@ formula or set price still win. `update-channel` changes it with the same two fi
 markup of `0` or *Clear the default pricing* removes it, and each affected listing fires
 **Channel Event Changed** with `customization` in `changedFields`. The channel's outputs
 include `pricing`.
-Making a channel public (or asking to) needs its marketplace branding first: a `logo` and a
-`brandColor`. Without them Cohost refuses with `SALES_CHANNEL_BRANDING_REQUIRED`.
+A channel is listed in the marketplace when it is public **and** Cohost has approved it
+(*Approved by Cohost*, `publicApproved` in the outputs; only Cohost sets it). Before approval,
+turning `isPublic` on is a listing request; once approved, `isPublic` lists and unlists the
+channel with no new approval. Turning it on needs a `logo` first; without one Cohost refuses
+with `SALES_CHANNEL_BRANDING_REQUIRED`. `listingOptions.allowBulkListings` (default off) lets
+organizers add several events to the channel in one request.
 `list-channel-events` pages through the events listed on a channel (`results` + `total`).
 Each event is its public profile plus its listing state on the channel: visibility, tags,
 meta and priority. Hidden listings are included; removed ones are not.

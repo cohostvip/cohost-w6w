@@ -45,7 +45,7 @@ const updateChannel: ActionDefinition<Input> = {
       key: "isPublic",
       label: "Public in the marketplace",
       type: "boolean",
-      hint: "Making it public (or asking to) needs the channel's marketplace branding first: a logo and a brand color.",
+      hint: "The channel's public/private switch. Before Cohost approves the channel, public is a listing request; once approved, it lists and unlists the channel with no new approval. Turning it on needs a logo first.",
     },
     ...DEFAULT_PRICING_PARAMS,
     {
@@ -58,7 +58,7 @@ const updateChannel: ActionDefinition<Input> = {
       key: "changes",
       label: "Other changes",
       type: "json",
-      hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true } }.',
+      hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true, "allowBulkListings": true } }.',
     },
   ],
   output: CHANNEL_OUTPUT,
