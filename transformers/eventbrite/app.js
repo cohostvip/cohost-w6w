@@ -11,6 +11,18 @@ var companyIdParam = (hint) => {
   };
   return param;
 };
+var collapsibleSection = (key, title, children) => {
+  const section = {
+    key,
+    label: title,
+    type: "section",
+    section: "collapsible",
+    title,
+    collapsed: true,
+    children
+  };
+  return section;
+};
 
 // lib/outbound.ts
 function ebDateTime(value) {
@@ -429,6 +441,7 @@ function mapObject(value, kind, settings, path, parentEventId) {
         });
       }
       const order = eventbriteOrderToCohost(value);
+      if (settings.orderNumberPrefix) order.orderNumber = `${settings.orderNumberPrefix}${order.orderNumber}`;
       const orderPath = `/orders/${sourceId(value.id, `${path}.id`)}`;
       let eventPath;
       if (value.event_id != null) {
@@ -489,7 +502,8 @@ function resolve(value, settings, path) {
 }
 function eventbriteToCohost(object, context, fallbackCurrency = "USD", options = {}) {
   validateConversionContext(context);
-  return resolve(object, { context, currency: fallbackCurrency, enrich: options.enrich === true }, "data");
+  const orderNumberPrefix = typeof options.orderNumberPrefix === "string" ? options.orderNumberPrefix : "";
+  return resolve(object, { context, currency: fallbackCurrency, enrich: options.enrich === true, orderNumberPrefix }, "data");
 }
 
 // actions/eventbrite-to-cohost.ts
@@ -506,11 +520,23 @@ var eventbriteToCohostAction = {
     companyIdParam("The Cohost company the converted objects belong to. Part of each source URN. Defaults to this account."),
     { key: "connectionId", label: "Connection ID", type: "string", required: true, hint: "The Eventbrite connection, e.g. conn_\u2026 Part of each source URN." },
     { key: "currency", label: "Fallback Currency", type: "string", hint: "Used for standalone tickets without a cost currency. Nested tickets use the event currency. Defaults to USD." },
-    { key: "enrich", label: "Enrich for insert", type: "boolean", default: false, hint: "Orders: also return the ticket holders as data.attendees (name, email, barcodes, check-in, status), so Cohost creates each attendee with Eventbrite's barcode. Needs the order expanded with attendees." }
+    { key: "enrich", label: "Enrich for insert", type: "boolean", default: false, hint: "Orders: also return the ticket holders as data.attendees (name, email, barcodes, check-in, status), so Cohost creates each attendee with Eventbrite's barcode. Needs the order expanded with attendees." },
+    collapsibleSection("advanced", "Advanced settings", [
+      {
+        key: "orderNumberPrefix",
+        label: "Order Number Prefix",
+        type: "string",
+        placeholder: "EB-",
+        hint: "Put in front of each converted order's number: EB- turns 6000000000001 into EB-6000000000001. Only the order number changes; the order's URN and source id keep Eventbrite's id, so Cohost still matches the same order. Leave empty to keep Eventbrite's id as the number."
+      }
+    ])
   ],
   execute(input) {
     const context = input.context ?? { companyId: input.companyId, connectionId: input.connectionId };
-    return eventbriteToCohost(input.data, context, input.currency ?? "USD", { enrich: input.enrich === true });
+    return eventbriteToCohost(input.data, context, input.currency ?? "USD", {
+      enrich: input.enrich === true,
+      orderNumberPrefix: input.orderNumberPrefix
+    });
   }
 };
 var eventbrite_to_cohost_default = eventbriteToCohostAction;

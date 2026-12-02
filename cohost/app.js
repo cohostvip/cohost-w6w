@@ -1328,6 +1328,18 @@ var objectChanged = {
 var object_changed_default = objectChanged;
 
 // lib/params.ts
+var companyIdParam = (hint) => {
+  const param = {
+    key: "companyId",
+    label: "Company ID",
+    type: "string",
+    required: true,
+    hidden: true,
+    default: "{{ const.account_id }}",
+    hint
+  };
+  return param;
+};
 var paginationParams = [
   {
     key: "page",
@@ -2551,7 +2563,7 @@ async function searchMappedResources(ctx, urns, labels) {
 
 // actions/get-channel-event-snapshot.ts
 var PAGE = 100;
-var companyIdParam = {
+var companyIdParam2 = {
   key: "companyId",
   label: "Company ID",
   type: "string",
@@ -2598,7 +2610,7 @@ var getChannelEventSnapshot = {
   params: [
     { key: "channelId", label: "Channel ID", type: "string", required: true },
     { key: "eventId", label: "Event ID", type: "string", required: true },
-    companyIdParam,
+    companyIdParam2,
     { key: "listingId", label: "Listing ID", type: "string", required: false },
     {
       key: "mappingLabels",
@@ -3592,6 +3604,127 @@ var syncObject = {
 };
 var sync_object_default = syncObject;
 
+// ../shared/urn.ts
+function validateConversionContext(context) {
+  if (!context || typeof context !== "object") {
+    throw new TypeError("context: Expected source identity.");
+  }
+  for (const key of ["companyId", "connectionId"]) {
+    if (typeof context[key] !== "string" || !context[key].trim()) {
+      throw new TypeError(`context.${key}: Expected a non-empty string.`);
+    }
+    if (!/^[A-Za-z0-9._-]+$/.test(context[key])) {
+      throw new TypeError(`context.${key}: Expected letters, digits, dots, underscores, or hyphens.`);
+    }
+  }
+}
+function generateUrn(resourcePath, context) {
+  validateConversionContext(context);
+  if (typeof resourcePath !== "string" || !resourcePath.startsWith("/") || resourcePath === "/" || /[\s?#]/.test(resourcePath) || resourcePath.split("/").slice(1).some((segment) => !segment || segment === "." || segment === "..")) {
+    throw new TypeError("resourcePath: Expected a canonical absolute resource path without a query or fragment.");
+  }
+  return `urn:1:${context.companyId}:${context.connectionId}:${resourcePath}`;
+}
+
+// lib/source-urn.ts
+var isObject3 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+function resourcePathOf(resourceUri) {
+  const invalid = () => new TypeError(`Resource URI: expected a path like /events/1234 or the resource's URL, got ${JSON.stringify(resourceUri)}.`);
+  if (typeof resourceUri !== "string" || !resourceUri.trim()) throw invalid();
+  const raw = resourceUri.trim();
+  let path;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    try {
+      path = new URL(raw).pathname;
+    } catch {
+      throw invalid();
+    }
+  } else if (raw.startsWith("/")) {
+    path = raw.replace(/[?#].*$/, "");
+  } else {
+    throw invalid();
+  }
+  const segments = path.split("/").filter(Boolean);
+  if (segments.length === 0 || segments.some((s2) => s2 === "." || s2 === "..")) throw invalid();
+  return "/" + segments.map(encodeSegment).join("/");
+}
+function encodeSegment(segment) {
+  let decoded = segment;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+  }
+  return encodeURIComponent(decoded);
+}
+function connectionIdOf(connection) {
+  let value = connection;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text.startsWith("{")) {
+      if (!text) throw missingConnection();
+      return text;
+    }
+    try {
+      value = JSON.parse(text);
+    } catch {
+      throw missingConnection();
+    }
+  }
+  if (!isObject3(value)) throw missingConnection();
+  const meta = isObject3(value.meta) ? value.meta : void 0;
+  for (const candidate of [value.connectionId, meta?.connectionId, value.id]) {
+    if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
+  }
+  if ("connectionId" in value || meta && "connectionId" in meta) {
+    throw new TypeError("Connection: that step ran without a connection. Pick a step that uses one, or a bound connection.");
+  }
+  throw missingConnection();
+}
+var missingConnection = () => new TypeError(
+  "Connection: expected a bound connection ({{ connections.<name> }}), a step's meta ({{ steps.<id>.meta }}) or a connection id (conn_\u2026)."
+);
+
+// actions/create-urn.ts
+var createUrn = {
+  key: "create-urn",
+  type: "perform",
+  resource: "urn",
+  title: "Create URN",
+  description: "Build the source URN for a connected service's resource from its URI and connection, e.g. /events/1234 \u2192 urn:1:<company>:conn_\u2026:/events/1234. The company is this account.",
+  idempotent: true,
+  requiresAuth: false,
+  params: [
+    {
+      key: "resourceUri",
+      label: "Resource URI",
+      type: "string",
+      required: true,
+      hint: "The resource's path, e.g. /events/1234, or its API URL (only the path is used)."
+    },
+    {
+      key: "connection",
+      label: "Connection",
+      type: "string",
+      required: true,
+      hint: "The connection the resource comes from: {{ connections.<name> }}, a step's {{ steps.<id>.meta }}, or its id (conn_\u2026)."
+    },
+    companyIdParam("The Cohost company the URN belongs to. Always this account.")
+  ],
+  output: [
+    { key: "urn", type: "string", label: "URN" },
+    { key: "resourcePath", type: "string", label: "Resource Path" },
+    { key: "companyId", type: "string", label: "Company ID" },
+    { key: "connectionId", type: "string", label: "Connection ID" }
+  ],
+  execute(input) {
+    const resourcePath = resourcePathOf(input.resourceUri);
+    const connectionId = connectionIdOf(input.connection);
+    const { companyId } = input;
+    return { urn: generateUrn(resourcePath, { companyId, connectionId }), resourcePath, companyId, connectionId };
+  }
+};
+var create_urn_default = createUrn;
+
 // lib/friendly.ts
 var AMOUNT = /^([A-Za-z]{3}),(-?\d+)$/;
 var TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
@@ -3927,6 +4060,7 @@ var index_default = {
     register_urn_mapping_default,
     register_urn_mappings_default,
     sync_object_default,
+    create_urn_default,
     // formatting
     friendly_value_default,
     friendly_data_default
