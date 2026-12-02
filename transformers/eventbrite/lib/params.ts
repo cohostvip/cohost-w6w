@@ -20,3 +20,24 @@ export const companyIdParam = (hint: string): Param => {
   };
   return param;
 };
+
+/**
+ * A titled, collapsed-by-default group of optional fields (w6w `type: "section"`,
+ * `section: "collapsible"`). Layout only: each field's value stays at the top level of
+ * the action input, exactly as if it were declared outside the section.
+ *
+ * The published `@w6w/types` (0.1.0) has neither `"section"` nor its `section` / `title` /
+ * `collapsed` keys yet, so the literal is typed with them here and returned as a plain `Param`.
+ */
+export const collapsibleSection = (key: string, title: string, children: Param[]): Param => {
+  const section: Omit<Param, "type"> & { type: "section"; section: "collapsible"; title: string; collapsed: boolean } = {
+    key,
+    label: title,
+    type: "section",
+    section: "collapsible",
+    title,
+    collapsed: true,
+    children,
+  };
+  return section as unknown as Param;
+};

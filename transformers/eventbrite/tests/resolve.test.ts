@@ -208,3 +208,36 @@ test("enriched attendee status: refunded > cancelled > checked in > attending", 
     { orderItemId: "a1", index: 0, urn: generateUrn("/orders/o1/attendees/a1", context), profile: null, barcodes: [], checkedIn: false, status: "unknown" },
   ]);
 });
+
+test("an order number prefix goes in front of each order's number and nothing else", () => {
+  const input = createEventbriteOrdersFixture({ type: "expanded_order", orderIndex: 4 });
+  const plain = eventbriteToCohost(input, context, "USD", { enrich: true }) as Converted<"order">;
+  const prefixed = eventbriteToCohost(input, context, "USD", { enrich: true, orderNumberPrefix: "EB-" }) as Converted<"order">;
+
+  expect(prefixed.data.order.orderNumber).toBe(`EB-${input.id}`);
+  // The order's identity stays Eventbrite's id, so Cohost still matches it to the same order.
+  expect(prefixed.urn).toBe(plain.urn);
+  expect(prefixed.data.order.sourceId).toBe(input.id);
+  expect(prefixed.data.source).toEqual(plain.data.source);
+  expect(prefixed.data.attendees).toEqual(plain.data.attendees);
+  const { orderNumber: _a, ...restPrefixed } = prefixed.data.order;
+  const { orderNumber: _b, ...restPlain } = plain.data.order;
+  expect(restPrefixed).toEqual(restPlain);
+});
+
+test("every order in a listing gets the prefix; events and tickets are untouched", () => {
+  const listing = createEventbriteOrdersFixture();
+  const out = eventbriteToCohost(listing, context, "USD", { orderNumberPrefix: "EB-" }) as { orders: Converted<"order">[] };
+  expect(out.orders.map(o => o.data.order.orderNumber)).toEqual(listing.orders.map(o => `EB-${o.id}`));
+
+  const event = createEventbriteFixture({ type: "expanded_event" });
+  expect(eventbriteToCohost(event, context, "USD", { orderNumberPrefix: "EB-" })).toEqual(eventbriteToCohost(event, context));
+});
+
+test("no prefix, or an empty one, leaves the order number as Eventbrite's id", () => {
+  const input = createEventbriteOrdersFixture({ type: "order", orderIndex: 0 });
+  for (const orderNumberPrefix of [undefined, ""]) {
+    const out = eventbriteToCohost(input, context, "USD", { orderNumberPrefix }) as Converted<"order">;
+    expect(out.data.order.orderNumber).toBe(input.id);
+  }
+});

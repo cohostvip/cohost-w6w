@@ -85,3 +85,23 @@ test("eventbrite-to-cohost: the Enrich for insert checkbox adds data.attendees",
   const enriched = await ebToCohost.execute({ ...context, data: order, enrich: true }, ctx) as Converted<"order">;
   expect(enriched.data.attendees).toMatchObject([{ orderItemId: "a1", barcodes: ["B1"] }]);
 });
+
+test("eventbrite-to-cohost: Advanced settings is a collapsed section holding the order number prefix", async () => {
+  const section = ebToCohost.params?.find(p => p.key === "advanced") as
+    | (Record<string, unknown> & { children?: Array<Record<string, unknown>> })
+    | undefined;
+  expect(section).toMatchObject({ type: "section", section: "collapsible", title: "Advanced settings", collapsed: true });
+  expect(section?.children).toEqual([
+    expect.objectContaining({ key: "orderNumberPrefix", type: "string", label: "Order Number Prefix" }),
+  ]);
+  expect(section?.children?.[0]).not.toHaveProperty("required");
+  expect(ebToCohost.params?.at(-1)).toBe(section);
+
+  // A section only groups fields: its field's value arrives at the top level of the input.
+  const order = { id: "6000000000001", status: "placed", email: "a@b.co" };
+  const out = await ebToCohost.execute({ ...context, data: order, orderNumberPrefix: "EB-" }, ctx) as Converted<"order">;
+  expect(out.data.order.orderNumber).toBe("EB-6000000000001");
+  expect(out.data.source.externalId).toBe("6000000000001");
+  const plain = await ebToCohost.execute({ ...context, data: order }, ctx) as Converted<"order">;
+  expect(plain.data.order.orderNumber).toBe("6000000000001");
+});

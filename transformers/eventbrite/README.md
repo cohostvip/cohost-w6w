@@ -46,7 +46,7 @@ collection. Imported objects are stamped with `source: "eventbrite"` and `source
 
 ### Eventbrite resolver
 
-Call `eventbrite-to-cohost` with `{ data: payload, companyId, connectionId, currency?: "USD", enrich?: false }`. The resolver
+Call `eventbrite-to-cohost` with `{ data: payload, companyId, connectionId, currency?: "USD", enrich?: false, orderNumberPrefix?: "" }`. The resolver
 identifies object families by their fields, without requiring an object-type
 parameter or relying on IDs or URLs:
 
@@ -85,13 +85,20 @@ An order's `data` can be submitted as is to `POST /v1/orders` (or as Sync Object
   barcode and profile instead of the buyer and a generated barcode. Status precedence:
   refunded > cancelled > checked in > attending.
 
+**Order number prefix** (under **Advanced settings**, collapsed by default; `orderNumberPrefix`):
+put in front of each converted order's `orderNumber`, so `EB-` turns `6000000000001` into
+`EB-6000000000001`. Only `orderNumber` changes: the order's `urn`, `sourceId`, `source.externalId`
+and the attendee URNs keep Eventbrite's id, so a re-sync still matches the same Cohost order.
+Empty (the default) keeps Eventbrite's id as the number. Orders already in Cohost keep their
+number until their next sync, which writes the prefixed number over it.
+
 Pagination is optional and preserved when supplied. Listings also convert expanded
 children. A ticket's own cost currency takes precedence; otherwise nested tickets
 use the event currency, and standalone tickets use the optional `currency`
 parameter (default `USD`). Missing or null event ticket expansions omit `tickets`;
 an empty expansion becomes `tickets: []`.
 
-The conversion function accepts `eventbriteToCohost(object, context, fallbackCurrency?, { enrich? })`.
+The conversion function accepts `eventbriteToCohost(object, context, fallbackCurrency?, { enrich?, orderNumberPrefix? })`.
 Context identifies the owning company and the source connection, separately from the action runtime:
 
 ```json
