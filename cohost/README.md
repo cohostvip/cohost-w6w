@@ -395,6 +395,23 @@ records. The API query encodes the filter as a JSON string in `labels`.
 
 `resolve-urn` retains its separate mapping-document resolution contract.
 
+**Create URN** (`create-urn`) builds the source URN of a connected service's resource,
+`urn:1:<company>:<connection>:<path>`, the URN the transformers stamp and Sync Object and
+Register URN Mapping key on. No API call is made.
+
+- **Resource URI** — the resource's path (`/events/1234`) or its API URL, of which only the
+  path is used. The query, fragment and a trailing slash are dropped.
+- **Connection** — the connection the resource comes from, in any form a workflow has it: a
+  bound connection (`{{ connections.dice_1 }}`), a step's meta
+  (`{{ steps.extras_list_1.meta }}`, which carries `connectionId`), or the `conn_…` id.
+- **Company ID** is hidden and always this account (`const.account_id`).
+
+```json
+{ "resourceUri": "/events/1234", "connection": "{{ connections.dice_1 }}" }
+→ { "urn": "urn:1:<company>:conn_…:/events/1234", "resourcePath": "/events/1234",
+    "companyId": "<company>", "connectionId": "conn_…" }
+```
+
 ### Formatting (`resource: format`)
 
 Local conversions — no API call, no connection needed. They exist because
