@@ -345,6 +345,18 @@ resource, where `find-mapped-resources` can filter them. Repeating the same pair
 updates its labels without duplicating the mapping. No sync labels or policies
 are assumed by default; registering a mapping does not itself synchronize data.
 
+To undo one, use **Remove URN Mapping** (`remove-urn-mapping`) with the same **Cohost
+URN** and **Mapped Resource URN**. Only that pair is unmapped: every other mapping of
+either one stays (an Eventbrite event mapped to two Cohost events keeps the other), and
+neither object is deleted. **Remove URN Mappings** (`remove-urn-mappings`) takes a JSON
+array of `{ urn, mappedUrn }` and removes each in order; an invalid pair fails the step
+before anything is removed. **Remove URN** (`remove-urn`) removes a URN with *all* of its
+mappings, from either side: a Cohost URN is unmapped from every connected resource, a
+mapped URN from every Cohost resource. All three return `removed` (false when nothing was
+mapped) plus `deletedUrns`/`updatedUrns`, the mapping records deleted and rewritten. A
+removal also clears the objects' sync digests, so the next **Sync Object** of an
+unmapped remote resource creates a new Cohost object instead of answering "unchanged".
+
 `find-mapped-resources` calls `GET /rms/urn/search` with a source URN and optional
 **Labels** JSON object. It returns `{ results: [{ urn, labels, meta }] }` for other
 resources in the same mapping, using each counterpart's registry labels. The

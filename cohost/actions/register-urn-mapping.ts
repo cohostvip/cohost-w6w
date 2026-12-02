@@ -1,19 +1,12 @@
 import type { ActionDefinition } from "@w6w/types";
 import { CohostClient } from "../lib/client.ts";
+import { assertMappingPair } from "../lib/urn-mapping.ts";
 
 interface Input {
   urn: string;
   mappedUrn: string;
   labels?: Record<string, unknown>;
 }
-
-const parse = (urn: string) => {
-  const match = /^urn:1:([^:\s/]+):([^:\s/]+):(\/[^\s?#]+)$/.exec(urn);
-  if (!match || match[3].slice(1).split("/").some(part => !part || part === "." || part === "..")) {
-    throw new Error("Expected urn:1:<company>:<service>:/<resource-path>.");
-  }
-  return { company: match[1], service: match[2], path: match[3] };
-};
 
 /** The external URN owns the mapping document, matching RMS's inbound mapping convention. */
 const registerUrnMapping: ActionDefinition<Input> = {
@@ -44,12 +37,7 @@ const registerUrnMapping: ActionDefinition<Input> = {
     { key: "resources", type: "object", label: "Mapped Resources" },
   ],
   async execute(input, ctx) {
-    const local = parse(input.urn);
-    const mapped = parse(input.mappedUrn);
-    const internal = (service: string) => service === "cohost-falcon" || service === "cohost-puma";
-    if (!internal(local.service)) throw new Error("Cohost URN must use cohost-falcon or cohost-puma.");
-    if (local.company !== mapped.company) throw new Error("Both URNs must belong to the same company.");
-    if (internal(mapped.service) && local.path === mapped.path) throw new Error("Cannot map a resource to itself.");
+    assertMappingPair(input.urn, input.mappedUrn);
     if (input.labels !== undefined &&
         (input.labels === null || typeof input.labels !== "object" || Array.isArray(input.labels))) {
       throw new Error("Labels must be a JSON object.");
