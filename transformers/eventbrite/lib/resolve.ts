@@ -25,10 +25,16 @@ export interface ConversionOptions {
    * check-in, status) next to the order. Off by default.
    */
   enrich?: boolean;
+  /**
+   * Put this in front of each order's number (`EB-` turns `6000000000001` into `EB-6000000000001`).
+   * Only `orderNumber` changes: the order's URN, `sourceId` and `source.externalId` keep
+   * Eventbrite's id, so Cohost still matches the order. Empty or absent leaves the number as is.
+   */
+  orderNumberPrefix?: string;
 }
 
 type Mapped = CohostEvent | CohostTicket | CohostOrderPayload;
-type Settings = { context: ConversionContext; currency: string; enrich: boolean };
+type Settings = { context: ConversionContext; currency: string; enrich: boolean; orderNumberPrefix: string };
 
 export type EventbriteToCohostResult =
   | Converted
@@ -109,6 +115,7 @@ function mapObject(value: JsonObject, kind: Kind, settings: Settings, path: stri
         });
       }
       const order = eventbriteOrderToCohost(value as EbOrder);
+      if (settings.orderNumberPrefix) order.orderNumber = `${settings.orderNumberPrefix}${order.orderNumber}`;
       const orderPath = `/orders/${sourceId(value.id, `${path}.id`)}`;
       let eventPath: string | undefined;
       if (value.event_id != null) {
@@ -190,5 +197,6 @@ export function eventbriteToCohost(
   options: ConversionOptions = {},
 ): EventbriteToCohostResult {
   validateConversionContext(context);
-  return resolve(object, { context, currency: fallbackCurrency, enrich: options.enrich === true }, "data");
+  const orderNumberPrefix = typeof options.orderNumberPrefix === "string" ? options.orderNumberPrefix : "";
+  return resolve(object, { context, currency: fallbackCurrency, enrich: options.enrich === true, orderNumberPrefix }, "data");
 }

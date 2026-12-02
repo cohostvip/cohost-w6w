@@ -78,6 +78,7 @@ import findMappedResources from "./actions/find-mapped-resources.ts";
 import resolveUrn from "./actions/resolve-urn.ts";
 import registerUrnMapping from "./actions/register-urn-mapping.ts";
 import syncObject from "./actions/sync-object.ts";
+import createUrn from "./actions/create-urn.ts";
 
 // Formatting (pure, no API call)
 import friendlyValue from "./actions/friendly-value.ts";
@@ -106,6 +107,8 @@ import { withFriendlyOutput } from "./lib/friendly-output.ts";
  * also sit outside it: they read and write the private RMS endpoints
  * (`/rms/urn/*`, `/rms/sync`), which the SDK does not publish, so a workflow can follow a Cohost record
  * to its connected copies, and upsert synced events, tickets and orders by URN in one step.
+ * `create-urn` builds a connected service's source URN (`urn:1:<company>:<connection>:<path>`)
+ * locally, from a resource URI and the connection it came from, with no API call.
  *
  * Two more actions sit outside that mirror: `friendly-value` and `friendly-data`
  * turn Cohost amounts and UTC timestamps into display-ready fields (see
@@ -199,6 +202,7 @@ export default {
     registerUrnMapping,
     registerUrnMappings,
     syncObject,
+    createUrn,
     // formatting
     friendlyValue,
     friendlyData,
