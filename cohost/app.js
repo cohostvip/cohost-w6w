@@ -2671,14 +2671,31 @@ var getChannelEventSnapshot = {
 };
 var get_channel_event_snapshot_default = getChannelEventSnapshot;
 
-// actions/register-urn-mapping.ts
-var parse = (urn) => {
-  const match = /^urn:1:([^:\s/]+):([^:\s/]+):(\/[^\s?#]+)$/.exec(urn);
+// lib/urn-mapping.ts
+function parseUrn(urn) {
+  const match = /^urn:1:([^:\s/]+):([^:\s/]+):(\/[^\s?#]+)$/.exec(typeof urn === "string" ? urn : "");
   if (!match || match[3].slice(1).split("/").some((part) => !part || part === "." || part === "..")) {
     throw new Error("Expected urn:1:<company>:<service>:/<resource-path>.");
   }
   return { company: match[1], service: match[2], path: match[3] };
-};
+}
+var isCohostService = (service) => service === "cohost-falcon" || service === "cohost-puma";
+function assertMappingPair(urn, mappedUrn) {
+  const local = parseUrn(urn);
+  const mapped = parseUrn(mappedUrn);
+  if (!isCohostService(local.service)) throw new Error("Cohost URN must use cohost-falcon or cohost-puma.");
+  if (local.company !== mapped.company) throw new Error("Both URNs must belong to the same company.");
+  if (isCohostService(mapped.service) && local.path === mapped.path) throw new Error("Cannot map a resource to itself.");
+}
+function removalOf(body) {
+  const r = body && typeof body === "object" ? body : {};
+  return {
+    deletedUrns: Array.isArray(r.deletedUrns) ? r.deletedUrns : [],
+    updatedUrns: Array.isArray(r.updatedUrns) ? r.updatedUrns : []
+  };
+}
+
+// actions/register-urn-mapping.ts
 var registerUrnMapping = {
   key: "register-urn-mapping",
   type: "perform",
@@ -2716,12 +2733,7 @@ var registerUrnMapping = {
     { key: "resources", type: "object", label: "Mapped Resources" }
   ],
   async execute(input, ctx) {
-    const local = parse(input.urn);
-    const mapped = parse(input.mappedUrn);
-    const internal = (service) => service === "cohost-falcon" || service === "cohost-puma";
-    if (!internal(local.service)) throw new Error("Cohost URN must use cohost-falcon or cohost-puma.");
-    if (local.company !== mapped.company) throw new Error("Both URNs must belong to the same company.");
-    if (internal(mapped.service) && local.path === mapped.path) throw new Error("Cannot map a resource to itself.");
+    assertMappingPair(input.urn, input.mappedUrn);
     if (input.labels !== void 0 && (input.labels === null || typeof input.labels !== "object" || Array.isArray(input.labels))) {
       throw new Error("Labels must be a JSON object.");
     }
@@ -3496,6 +3508,120 @@ var resolveUrn = {
 };
 var resolve_urn_default = resolveUrn;
 
+// actions/remove-urn-mapping.ts
+var removeUrnMapping = {
+  key: "remove-urn-mapping",
+  type: "perform",
+  resource: "urn",
+  title: "Remove URN Mapping",
+  description: "Unmap a Cohost resource from one mapped resource, such as an Eventbrite event. Their other mappings stay, and neither object is deleted.",
+  idempotent: true,
+  params: [
+    {
+      key: "urn",
+      label: "Cohost URN",
+      type: "string",
+      required: true,
+      hint: "The Cohost resource, e.g. urn:1:<company>:cohost-falcon:/events/<id>."
+    },
+    {
+      key: "mappedUrn",
+      label: "Mapped Resource URN",
+      type: "string",
+      required: true,
+      hint: "The resource to unmap from it, e.g. urn:1:<company>:conn_\u2026:/events/<eventbrite-id>. The next Sync Object of it creates a new Cohost object."
+    }
+  ],
+  output: [
+    { key: "removed", type: "boolean", label: "Removed" },
+    { key: "urn", type: "string", label: "Cohost URN" },
+    { key: "mappedUrn", type: "string", label: "Mapped Resource URN" },
+    { key: "deletedUrns", type: "array", label: "Mapping records deleted" },
+    { key: "updatedUrns", type: "array", label: "Mapping records updated" }
+  ],
+  async execute(input, ctx) {
+    assertMappingPair(input.urn, input.mappedUrn);
+    ctx.log("info", "removing urn mapping", { urn: input.urn, mappedUrn: input.mappedUrn });
+    const removal = removalOf(await new CohostClient(ctx).request("/rms/urn/mappings", {
+      method: "DELETE",
+      query: { urn: input.mappedUrn, target: input.urn, direction: "bi" }
+    }));
+    return {
+      removed: removal.deletedUrns.length + removal.updatedUrns.length > 0,
+      urn: input.urn,
+      mappedUrn: input.mappedUrn,
+      ...removal
+    };
+  }
+};
+var remove_urn_mapping_default = removeUrnMapping;
+
+// actions/remove-urn-mappings.ts
+var removeUrnMappings = {
+  key: "remove-urn-mappings",
+  type: "perform",
+  resource: "urn",
+  title: "Remove URN Mappings",
+  description: "Remove several URN mappings in order, each exactly as Remove URN Mapping does.",
+  idempotent: true,
+  params: [
+    {
+      key: "mappings",
+      label: "Mappings",
+      type: "json",
+      required: true,
+      hint: "JSON array of { urn, mappedUrn }: the inputs of Remove URN Mapping."
+    }
+  ],
+  output: [
+    { key: "count", type: "number", label: "Mappings removed" },
+    { key: "results", type: "array", label: "Results, one per mapping, in input order" }
+  ],
+  async execute(input, ctx) {
+    if (!Array.isArray(input.mappings)) throw new Error("Mappings must be a JSON array.");
+    for (const item of input.mappings) assertMappingPair(item?.urn, item?.mappedUrn);
+    const results = [];
+    for (const item of input.mappings) results.push(await remove_urn_mapping_default.execute(item, ctx));
+    return { count: results.filter((r) => r.removed).length, results };
+  }
+};
+var remove_urn_mappings_default = removeUrnMappings;
+
+// actions/remove-urn.ts
+var removeUrn = {
+  key: "remove-urn",
+  type: "perform",
+  resource: "urn",
+  title: "Remove URN",
+  description: "Remove a URN and all of its mappings, from a Cohost URN or a mapped one. The Cohost or remote object itself is not deleted.",
+  idempotent: true,
+  params: [
+    {
+      key: "urn",
+      label: "URN",
+      type: "string",
+      required: true,
+      hint: "A Cohost URN (urn:1:<company>:cohost-falcon:/events/<id>) or a mapped one (urn:1:<company>:conn_\u2026:/events/<id>). Every mapping it has is removed; the next Sync Object of a mapped resource creates a new Cohost object."
+    }
+  ],
+  output: [
+    { key: "removed", type: "boolean", label: "Removed" },
+    { key: "urn", type: "string", label: "URN" },
+    { key: "deletedUrns", type: "array", label: "Mapping records deleted" },
+    { key: "updatedUrns", type: "array", label: "Mapping records updated" }
+  ],
+  async execute(input, ctx) {
+    parseUrn(input.urn);
+    ctx.log("info", "removing urn and all of its mappings", { urn: input.urn });
+    const removal = removalOf(await new CohostClient(ctx).request("/rms/urn", {
+      method: "DELETE",
+      query: { urn: input.urn }
+    }));
+    return { removed: removal.deletedUrns.length + removal.updatedUrns.length > 0, urn: input.urn, ...removal };
+  }
+};
+var remove_urn_default = removeUrn;
+
 // actions/sync-object.ts
 var TYPES2 = ["event", "ticket", "order"];
 var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -4059,6 +4185,9 @@ var index_default = {
     resolve_urn_default,
     register_urn_mapping_default,
     register_urn_mappings_default,
+    remove_urn_mapping_default,
+    remove_urn_mappings_default,
+    remove_urn_default,
     sync_object_default,
     create_urn_default,
     // formatting
