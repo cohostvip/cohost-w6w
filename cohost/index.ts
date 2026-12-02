@@ -77,6 +77,9 @@ import listUsers from "./actions/list-users.ts";
 import findMappedResources from "./actions/find-mapped-resources.ts";
 import resolveUrn from "./actions/resolve-urn.ts";
 import registerUrnMapping from "./actions/register-urn-mapping.ts";
+import removeUrnMapping from "./actions/remove-urn-mapping.ts";
+import removeUrnMappings from "./actions/remove-urn-mappings.ts";
+import removeUrn from "./actions/remove-urn.ts";
 import syncObject from "./actions/sync-object.ts";
 import createUrn from "./actions/create-urn.ts";
 
@@ -107,6 +110,8 @@ import { withFriendlyOutput } from "./lib/friendly-output.ts";
  * also sit outside it: they read and write the private RMS endpoints
  * (`/rms/urn/*`, `/rms/sync`), which the SDK does not publish, so a workflow can follow a Cohost record
  * to its connected copies, and upsert synced events, tickets and orders by URN in one step.
+ * `remove-urn-mapping` (and its batch `remove-urn-mappings`) undoes one mapping, keeping the
+ * others; `remove-urn` removes a URN with all of its mappings. Neither deletes the objects.
  * `create-urn` builds a connected service's source URN (`urn:1:<company>:<connection>:<path>`)
  * locally, from a resource URI and the connection it came from, with no API call.
  *
@@ -201,6 +206,9 @@ export default {
     resolveUrn,
     registerUrnMapping,
     registerUrnMappings,
+    removeUrnMapping,
+    removeUrnMappings,
+    removeUrn,
     syncObject,
     createUrn,
     // formatting
