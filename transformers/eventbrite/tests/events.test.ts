@@ -30,6 +30,88 @@ test("eventbriteEventToCohost: maps core fields", () => {
   expect(c.sourceId).toBe("ev_123");
 });
 
+/** The Westin Copley NYE event as Eventbrite returns it with `expand=venue` (trimmed). */
+const westin: EbEvent = {
+  id: "1995119607453",
+  name: { text: "Westin Copley 30+ Back Bay Ball New Years Eve 2027" },
+  start: { utc: "2027-01-01T00:00:00Z", local: "2026-12-31T19:00:00", timezone: "America/New_York" },
+  end: { utc: "2027-01-01T07:00:00Z", local: "2027-01-01T02:00:00", timezone: "America/New_York" },
+  listed: true,
+  locale: "en_US",
+  status: "live",
+  currency: "USD",
+  venue_id: "298703656",
+  venue: {
+    id: "298703656",
+    name: "The Westin Copley Place, Boston",
+    address: {
+      city: "Boston",
+      region: "MA",
+      country: "US",
+      latitude: "42.3483206",
+      address_1: "10 Huntington Avenue",
+      address_2: "",
+      longitude: "-71.0774615",
+      postal_code: "02116",
+      localized_area_display: "Boston, MA",
+      localized_address_display: "10 Huntington Avenue, Boston, MA 02116",
+      localized_multi_line_address_display: ["10 Huntington Avenue", "Boston, MA 02116"],
+    },
+    capacity: null,
+    latitude: "42.3483206",
+    longitude: "-71.0774615",
+  },
+};
+
+test("eventbriteEventToCohost: the venue becomes the Cohost location, with numeric coordinates", () => {
+  const c = eventbriteEventToCohost(westin);
+  expect(c.location).toEqual({
+    venueId: null,
+    placeId: null,
+    name: "The Westin Copley Place, Boston",
+    geometry: { lat: 42.3483206, lng: -71.0774615 },
+    address: {
+      address_1: "10 Huntington Avenue",
+      city: "Boston",
+      region: "MA",
+      postal_code: "02116",
+      country: "US",
+      formattedAddress: "10 Huntington Avenue, Boston, MA 02116",
+      localized_address_display: "10 Huntington Avenue, Boston, MA 02116",
+      localized_area_display: "Boston, MA",
+      localized_multi_line_address_display: ["10 Huntington Avenue", "Boston, MA 02116"],
+    },
+    timezone: "America/New_York",
+  });
+  expect(c.public).toBe(true);
+  expect(c.locale).toBe("en-US");
+});
+
+test("eventbriteEventToCohost: a partial venue still makes a location; none makes none", () => {
+  // No name: the address names it. Lines Eventbrite leaves out are "" (Cohost requires them); 0,0 is unplaced.
+  expect(
+    eventbriteEventToCohost({ ...westin, venue: { address: { address_1: "1 Main St", city: "Austin", region: "tx", latitude: "0", longitude: "0" } } })
+      .location,
+  ).toEqual({
+    venueId: null,
+    placeId: null,
+    name: "1 Main St",
+    geometry: null,
+    address: { address_1: "1 Main St", city: "Austin", region: "TX", postal_code: "", country: "" },
+    timezone: "America/New_York",
+  });
+  // Coordinates on the address alone are used; a nameless venue without an address is no location.
+  expect(eventbriteEventToCohost({ ...westin, venue: { name: "Rooftop", address: { latitude: 40.7, longitude: -74 } } }).location)
+    .toMatchObject({ name: "Rooftop", geometry: { lat: 40.7, lng: -74 }, address: null });
+  expect(eventbriteEventToCohost({ ...westin, venue: { address: null } }).location).toBeUndefined();
+  // Online / TBA events have no venue, and nothing is invented.
+  const online = eventbriteEventToCohost({ ...westin, venue: null, listed: undefined, locale: undefined });
+  expect(online).not.toHaveProperty("location");
+  expect(online).not.toHaveProperty("public");
+  expect(online).not.toHaveProperty("locale");
+  expect(eventbriteEventToCohost({ ...westin, listed: false }).public).toBe(false);
+});
+
 test("eventbriteEventToCohost: unknown status falls back to draft, missing name is safe", () => {
   const c = eventbriteEventToCohost({ status: "weird", start: {}, end: {} });
   expect(c.status).toBe("draft");
