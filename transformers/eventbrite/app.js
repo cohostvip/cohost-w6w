@@ -60,6 +60,7 @@ function eventbriteEventToCohost(eb) {
   const name = eb.name?.text?.trim() || "Untitled event";
   const summary = eb.summary?.trim() || eb.name?.text?.trim() || name;
   const logoUrl = eb.logo?.original?.url ?? eb.logo?.url;
+  const location = eb.venue ? eventbriteVenueToLocation(eb.venue, tz) : void 0;
   return {
     name,
     summary,
@@ -75,9 +76,56 @@ function eventbriteEventToCohost(eb) {
       height: eb.logo?.original?.height
     } : null,
     capacity: eb.capacity ?? null,
+    ...location ? { location } : {},
+    ...typeof eb.listed === "boolean" ? { public: eb.listed } : {},
+    ...eb.locale?.trim() ? { locale: eb.locale.trim().replace(/_/g, "-") } : {},
     source: SOURCE,
     sourceId: eb.id
   };
+}
+function eventbriteVenueToLocation(venue, timezone) {
+  const address = venue.address ? eventbriteAddressToCohost(venue.address) : null;
+  const name = text(venue.name) ?? address?.localized_address_display ?? (address?.address_1 || address?.city);
+  if (!name) return void 0;
+  const lat = coordinate(venue.latitude ?? venue.address?.latitude, 90);
+  const lng = coordinate(venue.longitude ?? venue.address?.longitude, 180);
+  return {
+    venueId: null,
+    placeId: null,
+    name,
+    // Eventbrite reports an unplaced venue at 0,0.
+    geometry: lat !== void 0 && lng !== void 0 && (lat !== 0 || lng !== 0) ? { lat, lng } : null,
+    address,
+    ...timezone ? { timezone } : {}
+  };
+}
+function eventbriteAddressToCohost(a) {
+  const lines = {
+    address_1: text(a.address_1) ?? "",
+    city: text(a.city) ?? "",
+    region: (text(a.region) ?? "").toUpperCase(),
+    postal_code: text(a.postal_code) ?? "",
+    country: text(a.country) ?? ""
+  };
+  if (!Object.values(lines).some(Boolean)) return null;
+  const display = text(a.localized_address_display);
+  const area = text(a.localized_area_display);
+  const multiLine = (a.localized_multi_line_address_display ?? []).filter((l) => typeof l === "string" && l.trim());
+  const line2 = text(a.address_2);
+  return {
+    ...lines,
+    ...line2 ? { address_2: line2 } : {},
+    ...display ? { formattedAddress: display, localized_address_display: display } : {},
+    ...area ? { localized_area_display: area } : {},
+    ...multiLine.length ? { localized_multi_line_address_display: multiLine } : {}
+  };
+}
+function text(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function coordinate(value, max) {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= max ? n : void 0;
 }
 function cohostEventToEventbrite(ev) {
   const summary = (ev.summary?.trim() || descriptionText(ev.description)).slice(0, SUMMARY_MAX).trim();
