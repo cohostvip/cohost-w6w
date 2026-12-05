@@ -5,10 +5,19 @@
  * (draft/live/started/ended/completed/canceled), so status maps 1:1; unknown
  * inbound values fall back to `draft`. Times: Eventbrite carries a datetime
  * triple per endpoint (`start.utc` + `start.timezone`); Cohost stores a single
- * ISO instant plus a separate `tz`.
+ * ISO instant plus a separate `tz`. An expanded `venue` becomes the Cohost `location`.
  */
 import { ebDateTime, idFromUrn, importedId } from "./outbound.ts";
-import type { CohostEvent, CohostEventStatus, EbEvent, EbEventInput } from "./types.ts";
+import type {
+  CohostAddress,
+  CohostEvent,
+  CohostEventStatus,
+  CohostLocation,
+  EbAddress,
+  EbEvent,
+  EbEventInput,
+  EbVenue,
+} from "./types.ts";
 
 const SOURCE = "eventbrite";
 /** Eventbrite's limit on an event summary. */
@@ -30,6 +39,7 @@ export function eventbriteEventToCohost(eb: EbEvent): CohostEvent {
   const name = eb.name?.text?.trim() || "Untitled event";
   const summary = eb.summary?.trim() || eb.name?.text?.trim() || name;
   const logoUrl = eb.logo?.original?.url ?? eb.logo?.url;
+  const location = eb.venue ? eventbriteVenueToLocation(eb.venue, tz) : undefined;
 
   return {
     name,
@@ -48,9 +58,71 @@ export function eventbriteEventToCohost(eb: EbEvent): CohostEvent {
         }
       : null,
     capacity: eb.capacity ?? null,
+    ...(location ? { location } : {}),
+    ...(typeof eb.listed === "boolean" ? { public: eb.listed } : {}),
+    ...(eb.locale?.trim() ? { locale: eb.locale.trim().replace(/_/g, "-") } : {}),
     source: SOURCE,
     sourceId: eb.id,
   };
+}
+
+/**
+ * An Eventbrite venue → a Cohost location, in the event's zone. The venue's name, else its
+ * address, names it; a venue with neither is no location. `venueId` and `placeId` hold Cohost's
+ * and Google's ids, so both stay `null`: the Eventbrite venue id has no place there.
+ */
+export function eventbriteVenueToLocation(venue: EbVenue, timezone?: string): CohostLocation | undefined {
+  const address = venue.address ? eventbriteAddressToCohost(venue.address) : null;
+  const name = text(venue.name) ?? address?.localized_address_display ?? (address?.address_1 || address?.city);
+  if (!name) return undefined;
+  const lat = coordinate(venue.latitude ?? venue.address?.latitude, 90);
+  const lng = coordinate(venue.longitude ?? venue.address?.longitude, 180);
+  return {
+    venueId: null,
+    placeId: null,
+    name,
+    // Eventbrite reports an unplaced venue at 0,0.
+    geometry: lat !== undefined && lng !== undefined && (lat !== 0 || lng !== 0) ? { lat, lng } : null,
+    address,
+    ...(timezone ? { timezone } : {}),
+  };
+}
+
+/**
+ * An Eventbrite address → a Cohost address. Cohost requires its five lines as strings, so a
+ * line Eventbrite leaves out is `""`; an address with none of them is no address.
+ */
+function eventbriteAddressToCohost(a: EbAddress): CohostAddress | null {
+  const lines = {
+    address_1: text(a.address_1) ?? "",
+    city: text(a.city) ?? "",
+    region: (text(a.region) ?? "").toUpperCase(),
+    postal_code: text(a.postal_code) ?? "",
+    country: text(a.country) ?? "",
+  };
+  if (!Object.values(lines).some(Boolean)) return null;
+  const display = text(a.localized_address_display);
+  const area = text(a.localized_area_display);
+  const multiLine = (a.localized_multi_line_address_display ?? []).filter((l) => typeof l === "string" && l.trim());
+  const line2 = text(a.address_2);
+  return {
+    ...lines,
+    ...(line2 ? { address_2: line2 } : {}),
+    ...(display ? { formattedAddress: display, localized_address_display: display } : {}),
+    ...(area ? { localized_area_display: area } : {}),
+    ...(multiLine.length ? { localized_multi_line_address_display: multiLine } : {}),
+  };
+}
+
+/** A trimmed, non-empty string, else `undefined`. */
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** A latitude/longitude given as a number or decimal string, within ±`max`. */
+function coordinate(value: unknown, max: number): number | undefined {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= max ? n : undefined;
 }
 
 /**

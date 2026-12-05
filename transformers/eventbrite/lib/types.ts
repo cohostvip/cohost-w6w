@@ -33,8 +33,36 @@ export interface EbCurrency {
   display?: string;
 }
 
+/** Eventbrite address. Coordinates arrive as decimal strings. */
+export interface EbAddress {
+  address_1?: string | null;
+  address_2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  localized_address_display?: string | null;
+  localized_area_display?: string | null;
+  localized_multi_line_address_display?: string[] | null;
+  [k: string]: unknown;
+}
+
+/** Eventbrite venue, as `expand=venue` returns it on an event. */
+export interface EbVenue {
+  id?: string;
+  name?: string | null;
+  address?: EbAddress | null;
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  [k: string]: unknown;
+}
+
 export interface EbEvent {
   ticket_classes?: EbTicketClass[] | null;
+  /** Present when the event is fetched with `expand=venue`; `null` for an online or TBA event. */
+  venue?: EbVenue | null;
   id?: string;
   name?: EbText;
   summary?: string | null;
@@ -44,6 +72,8 @@ export interface EbEvent {
   currency?: string;
   online_event?: boolean;
   listed?: boolean;
+  /** e.g. `en_US`. */
+  locale?: string;
   status?: string;
   url?: string;
   capacity?: number | null;
@@ -200,6 +230,31 @@ export interface CohostMultipartText {
   [k: string]: unknown;
 }
 
+/** Cohost postal address (`@cohostvip/types` `addressSchema`): the five lines are required strings. */
+export interface CohostAddress {
+  address_1: string;
+  address_2?: string;
+  city: string;
+  region: string;
+  postal_code: string;
+  country: string;
+  formattedAddress?: string;
+  localized_address_display?: string;
+  localized_area_display?: string;
+  localized_multi_line_address_display?: string[];
+}
+
+/** Cohost location (`@cohostvip/types` `locationSchema`). `venueId` / `placeId` are Cohost's and Google's ids. */
+export interface CohostLocation {
+  venueId: string | null;
+  placeId: string | null;
+  name: string;
+  geometry: { lat: number; lng: number } | null;
+  address: CohostAddress | null;
+  /** IANA zone. */
+  timezone?: string;
+}
+
 export interface CohostEvent {
   urn?: string;
   /** Expanded Eventbrite ticket classes, mapped to Cohost tickets when present. */
@@ -219,6 +274,12 @@ export interface CohostEvent {
   currency: string;
   flyer?: CohostPhoto | null;
   capacity?: number | null;
+  /** Where it happens; absent for an online or TBA event. */
+  location?: CohostLocation;
+  /** Listed publicly (Eventbrite's `listed`). */
+  public?: boolean;
+  /** BCP 47, e.g. `en-US`. */
+  locale?: string;
   /** Provenance of an imported event, e.g. `eventbrite`. */
   source?: string;
   /** The upstream id this event was imported from. */

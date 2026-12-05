@@ -208,6 +208,14 @@ const eventbriteResult = cohostToEventbrite(data); // tickets → ticket_classes
   `eventbrite_fee` with `payment_fee = 0`). Cohost `gross` excludes tax and
   `total` includes it — both recomputed from components. Eventbrite exposes no
   order-level discount/delivery, so those are `0`.
+- **Location.** An event fetched with `expand=venue` carries its `venue`, which becomes
+  the Cohost `location`: `name` (else the address), `geometry` `{ lat, lng }` as numbers
+  (`null` when Eventbrite has none or reports `0,0`), `address` (`address_1`, `address_2`,
+  `city`, `region`, `postal_code`, `country`, plus Eventbrite's localized displays, with
+  `formattedAddress` = `localized_address_display`; lines Eventbrite leaves out are `""`,
+  as Cohost requires them) and `timezone` = the event's. `venueId` / `placeId` hold
+  Cohost's and Google's ids, so both are `null`. Online and TBA events (`venue: null`)
+  get no location. `listed` becomes `public`, and `locale` `en_US` becomes `en-US`.
 - **Tickets.** Cohost tickets take a `costs` object and `capacity` (not
   `price`/`quantity`), keep the ticket class id as `refId`, and get the category
   `General Admission`. Only Eventbrite's
