@@ -8,6 +8,34 @@ function unwrapEnvelope(body) {
   if ("pagination" in env) return { results: env.data, pagination: env.pagination };
   return env.data;
 }
+var CohostApiError = class extends Error {
+  status;
+  code;
+  description;
+  details;
+  constructor(status, statusText, method, path, body) {
+    super(`Cohost ${status} ${statusText} for ${method} ${path}: ${body}`);
+    this.name = "CohostApiError";
+    this.status = status;
+    let parsed;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+    }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const { code, error, message, details } = parsed;
+      if (typeof code === "string") this.code = code;
+      if (typeof error === "string") {
+        this.description = error;
+        this.details = details;
+      } else if (error && typeof error === "object") {
+        const inner = error;
+        if (typeof inner.message === "string") this.description = inner.message;
+        this.details = inner.details;
+      } else if (typeof message === "string") this.description = message;
+    }
+  }
+};
 var CohostClient = class {
   constructor(ctx) {
     this.ctx = ctx;
@@ -34,9 +62,7 @@ var CohostClient = class {
         detail = await res.text();
       } catch {
       }
-      throw new Error(
-        `Cohost ${res.status} ${res.statusText} for ${init.method} ${url.pathname}: ${detail}`
-      );
+      throw new CohostApiError(res.status, res.statusText, init.method, url.pathname, detail);
     }
     if (res.status === 204) return void 0;
     const text = await res.text();
@@ -900,7 +926,7 @@ function fetchChannelEvent(ctx, ref) {
   });
 }
 function isCohostNotFound(error) {
-  return error instanceof Error && /^Cohost 404 /.test(error.message);
+  return error instanceof CohostApiError && error.status === 404;
 }
 function fetchChannelEventTickets(ctx, ref) {
   return new CohostClient(ctx).request(`/events/${encodeURIComponent(ref.eventId)}/tickets`, {
@@ -3627,6 +3653,7 @@ var TYPES2 = ["event", "ticket", "order"];
 var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var isEnvelope = (value) => Object.keys(value).every((k) => k === "type" || k === "urn" || k === "data") && TYPES2.includes(value.type) && typeof value.urn === "string" && value.urn !== "" && isObject2(value.data);
 var isCohostUrn = (urn) => /^urn:1:[^:]+:cohost-(falcon|puma):/.test(urn);
+var NOT_SYNCED = /* @__PURE__ */ new Set(["EVENT_NOT_SYNCED", "TICKET_NOT_SYNCED"]);
 var ownUrn = (data) => {
   const urn = isObject2(data.order) ? data.order.urn : data.urn;
   return typeof urn === "string" && urn ? urn : void 0;
@@ -3678,6 +3705,20 @@ var syncObject = {
       type: "string",
       required: false,
       hint: "Optional: force a specific Cohost object (urn:1:<company>:cohost-falcon:/events/<id>). Usually left empty."
+    },
+    {
+      key: "skipUnsynced",
+      label: "Skip if not synced",
+      type: "boolean",
+      default: false,
+      hint: "When Cohost answers EVENT_NOT_SYNCED or TICKET_NOT_SYNCED (the object's event or tickets aren't synced yet), return it as skipped (meta.action: skipped, with meta.code and meta.reason) instead of failing the step, so a loop moves on to the next one. Cohost creates nothing for it; a later run syncs it once they are."
+    },
+    {
+      key: "continueOnError",
+      label: "Continue on error",
+      type: "boolean",
+      default: false,
+      hint: "When Cohost refuses or fails the object (any error answer), return it as failed (meta.action: failed, with meta.status, meta.code, meta.reason and meta.details) instead of failing the step, so a For each goes on to the next one and its output lists every object's outcome. A missing setting (no data, no URN) and an unreachable Cohost still fail the step."
     }
   ],
   output: [
@@ -3687,7 +3728,11 @@ var syncObject = {
     { key: "mappedUrnLabels", type: "object", label: "Mapped URN Labels" },
     { key: "id", type: "string", label: "Cohost ID" },
     { key: "data", type: "object", label: "Saved Object" },
-    { key: "meta", type: "object", label: "Write Meta (action: create, update or unchanged; changed)" }
+    {
+      key: "meta",
+      type: "object",
+      label: "Write Meta (action: create, update, unchanged, skipped or failed; changed; code, reason and details when skipped or failed, plus status when failed)"
+    }
   ],
   async execute(input, ctx) {
     if (!isObject2(input.data)) throw new Error("Data must be a JSON object.");
@@ -3697,6 +3742,10 @@ var syncObject = {
       throw new Error("Mapped URN must be a URN string.");
     }
     if (urn !== void 0 && urn !== "" && typeof urn !== "string") throw new Error("Cohost URN must be a URN string.");
+    if (urn && !isCohostUrn(urn) && !mappedUrn) {
+      mappedUrn = urn;
+      urn = void 0;
+    }
     if (isEnvelope(data)) {
       if (type !== data.type) ctx.log("info", "using the type of the transformer output", { type: data.type });
       type = data.type;
@@ -3716,16 +3765,39 @@ var syncObject = {
       throw new Error("No URN to sync by: pass a transformer's output as Data, or set the Mapped URN (or a Cohost URN).");
     }
     ctx.log("info", "syncing object", { type, mappedUrn, urn });
-    return new CohostClient(ctx).request("/rms/sync", {
-      method: "POST",
-      body: {
+    try {
+      return await new CohostClient(ctx).request("/rms/sync", {
+        method: "POST",
+        body: {
+          type,
+          data,
+          ...mappedUrn ? { mappedUrn } : {},
+          ...mappedUrnLabels ? { mappedUrnLabels } : {},
+          ...urn ? { urn } : {}
+        }
+      });
+    } catch (error) {
+      if (!(error instanceof CohostApiError)) throw error;
+      const skip = input.skipUnsynced === true && NOT_SYNCED.has(error.code ?? "");
+      if (!skip && input.continueOnError !== true) throw error;
+      const { status, code, description: reason, details } = error;
+      const outcome = {
+        action: skip ? "skipped" : "failed",
+        changed: [],
+        ...skip ? {} : { status },
+        code,
+        reason,
+        ...details !== void 0 ? { details } : {}
+      };
+      ctx.log("warn", skip ? "skipped: not synced" : "failed, continuing", { type, mappedUrn, urn, status, code, reason });
+      return {
         type,
-        data,
         ...mappedUrn ? { mappedUrn } : {},
-        ...mappedUrnLabels ? { mappedUrnLabels } : {},
-        ...urn ? { urn } : {}
-      }
-    });
+        ...urn ? { urn } : {},
+        data: null,
+        meta: outcome
+      };
+    }
   }
 };
 var sync_object_default = syncObject;

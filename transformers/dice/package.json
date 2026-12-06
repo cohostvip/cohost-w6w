@@ -1,0 +1,48 @@
+{
+  "name": "dice-transformer-w6w",
+  "version": "0.1.0",
+  "description": "w6w transformer app — map DICE orders to Cohost orders. Pure, offline shape conversions.",
+  "license": "MIT",
+  "author": {
+    "name": "Cohost",
+    "url": "https://cohost.vip"
+  },
+  "keywords": [
+    "cohost",
+    "w6w",
+    "dice",
+    "transformer",
+    "ticketing",
+    "orders",
+    "migration"
+  ],
+  "type": "module",
+  "main": "./app.js",
+  "w6w": {
+    "id": "vip.cohost.transformers.dice",
+    "displayName": "DICE ⇄ Cohost",
+    "description": "Transform DICE orders into Cohost orders, ready for Cohost's Upsert Order.",
+    "categories": [
+      "commerce",
+      "migration",
+      "transformer"
+    ],
+    "appearance": {
+      "icon": {
+        "url": "./assets/icon.svg",
+        "alt": "DICE ⇄ Cohost"
+      },
+      "brandColor": "#3355ff",
+      "darkMode": {
+        "icon": {
+          "url": "./assets/icon-dark.svg",
+          "alt": "DICE ⇄ Cohost"
+        }
+      }
+    },
+    "network": {
+      "allow": []
+    },
+    "entry": "./app.js"
+  }
+}
