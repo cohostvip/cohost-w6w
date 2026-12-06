@@ -1,0 +1,45 @@
+{
+  "name": "dice-transformer-w6w",
+  "version": "0.1.0",
+  "description": "w6w transformer app — map DICE orders to Cohost orders. Pure, offline shape conversions.",
+  "license": "MIT",
+  "author": { "name": "Cohost", "url": "https://cohost.vip" },
+  "homepage": "https://cohost.vip",
+  "repository": "https://github.com/cohostvip/cohost-w6w",
+  "keywords": ["cohost", "w6w", "dice", "transformer", "ticketing", "orders", "migration"],
+  "private": false,
+  "type": "module",
+  "main": "./dist/app.js",
+  "scripts": {
+    "build": "esbuild index.ts --bundle --format=esm --platform=neutral --outfile=dist/app.js",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@w6w/types": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.0"
+  },
+  "w6w": {
+    "id": "vip.cohost.transformers.dice",
+    "displayName": "DICE ⇄ Cohost",
+    "description": "Transform DICE orders into Cohost orders, ready for Cohost's Upsert Order.",
+    "categories": ["commerce", "migration", "transformer"],
+    "appearance": {
+      "icon": { "url": "./assets/icon.svg", "alt": "DICE ⇄ Cohost" },
+      "brandColor": "#3355ff",
+      "darkMode": {
+        "icon": { "url": "./assets/icon-dark.svg", "alt": "DICE ⇄ Cohost" }
+      }
+    },
+    "network": { "allow": [] },
+    "entry": "./index.ts"
+  }
+}

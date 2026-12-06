@@ -15,6 +15,7 @@ subdirectory (`github:cohostvip/cohost-w6w@main#cohost`,
 | --- | --- | --- |
 | **Cohost** | [`./cohost`](./cohost) | Orders, events, tickets, checkout, coupons, organizers, users — a 1:1 mirror of the public [`@cohostvip/cohost-node`](https://www.npmjs.com/package/@cohostvip/cohost-node) SDK, plus triggers for `order.placed` / `order.changed` / `order.confirmation-requested`. |
 | **Eventbrite ⇄ Cohost** | [`./transformers/eventbrite`](./transformers/eventbrite) | Bidirectional format transformers between Cohost's and Eventbrite's event/ticket/order shapes — no network calls of its own, pure data mapping for workflows that bridge the two platforms. |
+| **DICE ⇄ Cohost** | [`./transformers/dice`](./transformers/dice) | DICE orders → Cohost orders, ready for Upsert Order (events and ticket types to follow) — no network calls of its own, pure data mapping for workflows that bring DICE sales into Cohost. |
 
 Each app dir is a standalone w6w App: `package.json` (manifest under the `w6w`
 field), `index.ts` (default export of an `AppDefinition`), `actions/`,
@@ -45,6 +46,7 @@ Each app manages its own dependencies and test suite:
 ```bash
 cd cohost && npm install && npm run check && npm test
 cd transformers/eventbrite && npm install && npm run check && npm test
+cd transformers/dice && npm install && npm run check && npm test
 ```
 
 ## Build
