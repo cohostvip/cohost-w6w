@@ -1,5 +1,5 @@
 import type { HookContext } from "@w6w/types";
-import { CohostClient } from "./client.ts";
+import { CohostApiError, CohostClient } from "./client.ts";
 
 /** One listing of an event on a sales channel. */
 export interface ChannelListingRef {
@@ -27,7 +27,7 @@ export function fetchChannelEvent<T = unknown>(ctx: HookContext, ref: ChannelLis
 
 /** Whether a {@link CohostClient} error is Cohost's 404. */
 export function isCohostNotFound(error: unknown): boolean {
-  return error instanceof Error && /^Cohost 404 /.test(error.message);
+  return error instanceof CohostApiError && error.status === 404;
 }
 
 /**

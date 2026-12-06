@@ -39,6 +39,43 @@ function unwrapEnvelope(body: unknown): unknown {
 }
 
 /**
+ * A non-2xx answer from Cohost. Branch on `code` (e.g. `EVENT_NOT_SYNCED`): every Cohost error
+ * response carries one next to its status, so callers never parse the message. `description`
+ * and `details` are the envelope's `error.message` / `error.details`. The message keeps the
+ * call and the raw body for the run log.
+ */
+export class CohostApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly description?: string;
+  readonly details?: unknown;
+
+  constructor(status: number, statusText: string, method: string, path: string, body: string) {
+    super(`Cohost ${status} ${statusText} for ${method} ${path}: ${body}`);
+    this.name = "CohostApiError";
+    this.status = status;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch { /* not Cohost's envelope */ }
+    // Cohost's envelope `{ status: "error", code, error: { message, details } }`, or a bare
+    // `{ code, error: "…", details? }` (e.g. INVALID_TOKEN from the auth middleware).
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const { code, error, message, details } = parsed as Record<string, unknown>;
+      if (typeof code === "string") this.code = code;
+      if (typeof error === "string") {
+        this.description = error;
+        this.details = details;
+      } else if (error && typeof error === "object") {
+        const inner = error as { message?: unknown; details?: unknown };
+        if (typeof inner.message === "string") this.description = inner.message;
+        this.details = inner.details;
+      } else if (typeof message === "string") this.description = message;
+    }
+  }
+}
+
+/**
  * Thin wrapper over `ctx.fetch`. The `Authorization: Bearer …` header is injected
  * by the auth definition's `sign` hook — never set it here. All egress goes to
  * `api.cohost.vip`, declared in `w6w.network.allow`.
@@ -69,9 +106,7 @@ export class CohostClient {
       try {
         detail = await res.text();
       } catch { /* ignore */ }
-      throw new Error(
-        `Cohost ${res.status} ${res.statusText} for ${init.method} ${url.pathname}: ${detail}`,
-      );
+      throw new CohostApiError(res.status, res.statusText, init.method!, url.pathname, detail);
     }
     if (res.status === 204) return undefined as T;
     const text = await res.text();

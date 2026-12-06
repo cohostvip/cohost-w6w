@@ -1,5 +1,5 @@
 import type { ActionDefinition } from "@w6w/types";
-import { CohostClient } from "../lib/client.ts";
+import { CohostApiError, CohostClient } from "../lib/client.ts";
 
 type SyncType = "event" | "ticket" | "order";
 
@@ -9,6 +9,10 @@ interface Input {
   mappedUrn?: string;
   mappedUrnLabels?: Record<string, unknown>;
   urn?: string;
+  /** Return the object as skipped, instead of failing, when its event or tickets aren't synced. */
+  skipUnsynced?: boolean;
+  /** Return the object as failed, instead of failing the step, when Cohost refuses or fails it. */
+  continueOnError?: boolean;
 }
 
 const TYPES: SyncType[] = ["event", "ticket", "order"];
@@ -25,6 +29,12 @@ const isEnvelope = (value: Record<string, unknown>): value is { type: SyncType; 
 
 /** Our own URNs (`cohost-falcon` / `cohost-puma`); any other service is a remote system. */
 const isCohostUrn = (urn: string) => /^urn:1:[^:]+:cohost-(falcon|puma):/.test(urn);
+
+/**
+ * Cohost's codes for an object referencing what isn't synced yet; it writes nothing:
+ * the order's or ticket's event (`EVENT_NOT_SYNCED`), an order item's ticket (`TICKET_NOT_SYNCED`).
+ */
+const NOT_SYNCED = new Set(["EVENT_NOT_SYNCED", "TICKET_NOT_SYNCED"]);
 
 /** The URN the object carries itself: `data.urn`, or `data.order.urn` for a `POST /v1/orders` body. */
 const ownUrn = (data: Record<string, unknown>): string | undefined => {
@@ -43,7 +53,8 @@ const ownUrn = (data: Record<string, unknown>): string | undefined => {
  * `data` may also be a transformer's whole output, `{ type, urn, data }`: it is unwrapped,
  * its `type` wins, and its `urn` is the Mapped URN. With no URN given at all, the object's
  * own `urn` (`data.order.urn` for an order body) is used — as the Cohost URN when it is
- * ours, as the Mapped URN otherwise.
+ * ours, as the Mapped URN otherwise. A remote URN given as the Cohost URN (a transformer's
+ * output `$merge`d into the step) is likewise the Mapped URN.
  */
 const syncObject: ActionDefinition<Input> = {
   key: "sync-object",
@@ -94,6 +105,20 @@ const syncObject: ActionDefinition<Input> = {
       required: false,
       hint: "Optional: force a specific Cohost object (urn:1:<company>:cohost-falcon:/events/<id>). Usually left empty.",
     },
+    {
+      key: "skipUnsynced",
+      label: "Skip if not synced",
+      type: "boolean",
+      default: false,
+      hint: "When Cohost answers EVENT_NOT_SYNCED or TICKET_NOT_SYNCED (the object's event or tickets aren't synced yet), return it as skipped (meta.action: skipped, with meta.code and meta.reason) instead of failing the step, so a loop moves on to the next one. Cohost creates nothing for it; a later run syncs it once they are.",
+    },
+    {
+      key: "continueOnError",
+      label: "Continue on error",
+      type: "boolean",
+      default: false,
+      hint: "When Cohost refuses or fails the object (any error answer), return it as failed (meta.action: failed, with meta.status, meta.code, meta.reason and meta.details) instead of failing the step, so a For each goes on to the next one and its output lists every object's outcome. A missing setting (no data, no URN) and an unreachable Cohost still fail the step.",
+    },
   ],
   output: [
     { key: "type", type: "string", label: "Type" },
@@ -102,7 +127,11 @@ const syncObject: ActionDefinition<Input> = {
     { key: "mappedUrnLabels", type: "object", label: "Mapped URN Labels" },
     { key: "id", type: "string", label: "Cohost ID" },
     { key: "data", type: "object", label: "Saved Object" },
-    { key: "meta", type: "object", label: "Write Meta (action: create, update or unchanged; changed)" },
+    {
+      key: "meta",
+      type: "object",
+      label: "Write Meta (action: create, update, unchanged, skipped or failed; changed; code, reason and details when skipped or failed, plus status when failed)",
+    },
   ],
   async execute(input, ctx) {
     if (!isObject(input.data)) throw new Error("Data must be a JSON object.");
@@ -112,6 +141,12 @@ const syncObject: ActionDefinition<Input> = {
       throw new Error("Mapped URN must be a URN string.");
     }
     if (urn !== undefined && urn !== "" && typeof urn !== "string") throw new Error("Cohost URN must be a URN string.");
+    // A remote URN in the Cohost URN field is the Mapped URN: a transformer's output `$merge`d into
+    // this step lands its (remote) `urn` there. With a Mapped URN set too, both go as given.
+    if (urn && !isCohostUrn(urn) && !mappedUrn) {
+      mappedUrn = urn;
+      urn = undefined;
+    }
     if (isEnvelope(data)) {
       if (type !== data.type) ctx.log("info", "using the type of the transformer output", { type: data.type });
       type = data.type;
@@ -131,16 +166,39 @@ const syncObject: ActionDefinition<Input> = {
       throw new Error("No URN to sync by: pass a transformer's output as Data, or set the Mapped URN (or a Cohost URN).");
     }
     ctx.log("info", "syncing object", { type, mappedUrn, urn });
-    return new CohostClient(ctx).request("/rms/sync", {
-      method: "POST",
-      body: {
+    try {
+      return await new CohostClient(ctx).request("/rms/sync", {
+        method: "POST",
+        body: {
+          type,
+          data,
+          ...(mappedUrn ? { mappedUrn } : {}),
+          ...(mappedUrnLabels ? { mappedUrnLabels } : {}),
+          ...(urn ? { urn } : {}),
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof CohostApiError)) throw error;
+      const skip = input.skipUnsynced === true && NOT_SYNCED.has(error.code ?? "");
+      if (!skip && input.continueOnError !== true) throw error;
+      const { status, code, description: reason, details } = error;
+      const outcome = {
+        action: skip ? "skipped" : "failed",
+        changed: [],
+        ...(skip ? {} : { status }),
+        code,
+        reason,
+        ...(details !== undefined ? { details } : {}),
+      };
+      ctx.log("warn", skip ? "skipped: not synced" : "failed, continuing", { type, mappedUrn, urn, status, code, reason });
+      return {
         type,
-        data,
         ...(mappedUrn ? { mappedUrn } : {}),
-        ...(mappedUrnLabels ? { mappedUrnLabels } : {}),
         ...(urn ? { urn } : {}),
-      },
-    });
+        data: null,
+        meta: outcome,
+      };
+    }
   },
 };
 

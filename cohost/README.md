@@ -398,6 +398,19 @@ last one synced to the object is not written again: it returns `meta.action: "un
 (`changed: []`) with the object as it is now in `data`. Sync only inserts or updates; it
 never deletes.
 
+An order or ticket whose event isn't synced, or an order with a ticket that isn't, is
+refused before anything is written: Cohost answers `EVENT_NOT_SYNCED` or
+`TICKET_NOT_SYNCED`. **Skip if not synced** (`skipUnsynced`) returns such an object as
+`meta.action: "skipped"` (with `meta.code`, `meta.reason` and `meta.details`) instead of
+failing the step, so a loop over orders moves on and a later run syncs it once its event
+and tickets are. **Continue on error** (`continueOnError`) does the same for any error
+Cohost answers: the object comes back as `meta.action: "failed"` with `meta.status`,
+`meta.code`, `meta.reason` and `meta.details`. Inside a For each, the loop's
+`output.items` then lists every object's outcome, so a step after the loop can report the
+failed and skipped ones by their `mappedUrn`. A missing setting (no data, no URN) and an
+unreachable Cohost still fail the step. Every Cohost error carries a `code`; a failed call
+throws `CohostApiError` with `status`, `code`, `description` and `details`.
+
 For example, `{"purpose":"sync"}` matches a mapped resource whose labels include
 `{"source":"eventbrite","purpose":"sync","category":"ticket"}`. Multiple filter
 keys use AND; extra stored labels are allowed. Arrays use containment, so

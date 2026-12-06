@@ -4,7 +4,7 @@
  */
 import { expect, test } from "vitest";
 import { mockCtx } from "../_helpers.ts";
-import { API_URL, CohostClient, PROD_API_URL } from "../../lib/client.ts";
+import { API_URL, CohostApiError, CohostClient, PROD_API_URL } from "../../lib/client.ts";
 
 test("defaults to the production API when the bundle sets no COHOST_API_URL", () => {
   expect(PROD_API_URL).toBe("https://api.cohost.vip/v1");
@@ -54,6 +54,38 @@ test("throws with status, method and path on a non-2xx", async () => {
   await expect(new CohostClient(ctx).request("/orders/nope")).rejects.toThrow(
     /Cohost 404 Not Found for GET \/v1\/orders\/nope: missing/,
   );
+});
+
+test("a non-2xx error carries Cohost's status, code, description and details", async () => {
+  const body = {
+    status: "error",
+    code: "EVENT_NOT_SYNCED",
+    error: { message: "data.event_urn urn:1:co:conn:/events/E9 is not a synced event; sync the event first", details: { urn: "urn:1:co:conn:/events/E9" } },
+  };
+  const { ctx } = mockCtx([{ status: 400, statusText: "Bad Request", body }]);
+  const error = await new CohostClient(ctx).request("/rms/sync", { method: "POST", body: {} }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(CohostApiError);
+  expect(error).toMatchObject({
+    status: 400,
+    code: "EVENT_NOT_SYNCED",
+    description: body.error.message,
+    details: { urn: "urn:1:co:conn:/events/E9" },
+  });
+  // The message still names the call and keeps the body, for the run log.
+  expect((error as Error).message).toBe(`Cohost 400 Bad Request for POST /v1/rms/sync: ${JSON.stringify(body)}`);
+});
+
+test("a bare coded error body (the auth middleware's) carries its code, description and details too", async () => {
+  const body = { code: "INVALID_TOKEN", error: "Invalid or expired FB token", details: { reason: "expired" } };
+  const { ctx } = mockCtx([{ status: 403, statusText: "Forbidden", body }]);
+  const error = await new CohostClient(ctx).request("/events").catch((e: unknown) => e);
+  expect(error).toMatchObject({ status: 403, code: "INVALID_TOKEN", description: body.error, details: { reason: "expired" } });
+});
+
+test("an error without Cohost's envelope has its status and no code", async () => {
+  const { ctx } = mockCtx([{ status: 502, statusText: "Bad Gateway", body: "<html>upstream</html>" }]);
+  const error = await new CohostClient(ctx).request("/events").catch((e: unknown) => e);
+  expect(error).toMatchObject({ status: 502, code: undefined, description: undefined, details: undefined });
 });
 
 test("drops empty query values but keeps false and 0", async () => {
