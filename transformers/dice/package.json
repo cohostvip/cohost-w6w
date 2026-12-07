@@ -1,6 +1,6 @@
 {
   "name": "dice-transformer-w6w",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "w6w transformer app — map DICE orders to Cohost orders. Pure, offline shape conversions.",
   "license": "MIT",
   "author": {

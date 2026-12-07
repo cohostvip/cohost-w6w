@@ -266,7 +266,7 @@ function convertOrder(value, settings, path) {
     order.contextId = order.event_urn;
     order.items = order.items.map((item, index) => item.offeringId === "unknown" ? item : {
       ...item,
-      offeringId: generateUrn(`${eventPath}/tickets/${segment(item.offeringId, `${path}.tickets[${index}].ticketType.id`)}`, context)
+      offeringId: generateUrn(`${eventPath}/ticket_types/${segment(item.offeringId, `${path}.tickets[${index}].ticketType.id`)}`, context)
     });
   }
   const data = { order, source: diceOrderSource(dice, order.urn) };
