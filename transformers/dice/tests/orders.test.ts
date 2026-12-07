@@ -54,7 +54,7 @@ describe("a DICE order", () => {
     expect(data.order.items).toEqual([
       {
         id: "VGlja2V0OjMwOTM2OTUwNg==",
-        offeringId: `${URN}/events/RXZlbnQ6NTA2Njky/tickets/1056461`,
+        offeringId: `${URN}/events/RXZlbnQ6NTA2Njky/ticket_types/1056461`,
         offeringType: "admission",
         name: "General Admission",
         quantity: 1,
@@ -73,7 +73,7 @@ describe("a DICE order", () => {
       },
       expect.objectContaining({
         id: "VGlja2V0OjMwOTM2OTUwNw==",
-        offeringId: `${URN}/events/RXZlbnQ6NTA2Njky/tickets/1097162`,
+        offeringId: `${URN}/events/RXZlbnQ6NTA2Njky/ticket_types/1097162`,
         name: "Early Entry",
         quantity: 1,
       }),

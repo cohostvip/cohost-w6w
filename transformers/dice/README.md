@@ -47,7 +47,7 @@ the Cohost app's **Create URN** builds them:
 | --- | --- |
 | Order | `/orders/<order id>`, e.g. `/orders/T3JkZXI6NjE1MjI4MDU%3D` |
 | Event (`order.event_urn`, `order.contextId`) | `/events/<event id>` |
-| Offering (`items[].offeringId`) | `/events/<event id>/tickets/<ticket type id>`, the URN DICE ticket types are mapped by |
+| Offering (`items[].offeringId`) | `/events/<event id>/ticket_types/<ticket type id>`, the URN DICE ticket types are mapped by |
 | Ticket holder (`attendees[].urn`) | `/tickets/<ticket id>` |
 
 The connection must be the one the DICE events were mapped through, or the event and its
