@@ -47,3 +47,17 @@ test("both new actions are registered with the right resource and friendly flag"
   expect(flag).toMatchObject({ type: "boolean", default: false });
   expect(app.actions.find((x) => x.key === action.key)!.params?.find((p) => p.key === "friendly")).toBeUndefined();
 });
+
+test("items carry dependencies and replace through to register-urn-mapping", async () => {
+  const mapped = "urn:1:co_1:conn_eb:/events/1/ticket_classes/2";
+  const { ctx, calls } = mockCtx([
+    { status: 404, body: { status: "error", code: "URN_NOT_FOUND" } },
+    { body: { status: "ok", data: { urn: mapped } } },
+  ]);
+  const out = await action.execute({ mappings: [{
+    urn: "urn:1:co_1:cohost-falcon:/events/e1/tickets/t1", mappedUrn: mapped,
+    dependencies: ["urn:1:co_1:conn_eb:/events/1"], replace: true,
+  }] }, ctx);
+  expect(out).toEqual({ count: 1, results: [{ urn: mapped, replacedUrns: [] }] });
+  expect(JSON.parse(calls[1].body!).dependencies).toEqual(["urn:1:co_1:conn_eb:/events/1"]);
+});
