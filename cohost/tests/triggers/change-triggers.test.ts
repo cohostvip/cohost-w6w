@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { mockCtx } from "../_helpers.ts";
+import { deliver, mockCtx } from "../_helpers.ts";
 import eventChanged from "../../triggers/event-changed.ts";
 import ticketChanged from "../../triggers/ticket-changed.ts";
 import attendeeChanged from "../../triggers/attendee-changed.ts";
@@ -45,7 +45,7 @@ test("event-changed: subscribes to the picked event.* actions, created/updated/d
 test("event-changed: sends the unified payload with the fetched event in data", async () => {
   const event = { id: "ev_1", name: "Spring Concert" };
   const { ctx, calls } = mockCtx([{ body: event }]);
-  const [out] = await eventChanged.handleIngest(
+  const [out] = await deliver(eventChanged, 
     { raw: { body: ping("event.updated", "/events/ev_1", ["name"]) }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -69,7 +69,7 @@ test("event-changed: sends the unified payload with the fetched event in data", 
 
 test("event-changed: a deleted event is not fetched", async () => {
   const { ctx, calls } = mockCtx();
-  const [out] = await eventChanged.handleIngest(
+  const [out] = await deliver(eventChanged, 
     { raw: { body: ping("event.deleted", "/events/ev_1") }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -83,7 +83,7 @@ test("ticket-changed: subscribes to offering.* and fetches the ticket under its 
   ]);
   const ticket = { id: "tk_1", name: "GA" };
   const { ctx, calls } = mockCtx([{ body: ticket }]);
-  const [out] = await ticketChanged.handleIngest(
+  const [out] = await deliver(ticketChanged, 
     { raw: { body: ping("offering.created", "/events/ev_1/tickets/tk_1") }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -106,7 +106,7 @@ test("attendee-changed: subscribes to attendee.created by default, or the picked
 test("attendee-changed: fetches each attendee an order creates, under its event", async () => {
   const attendee = { id: "item_1.0", orderId: "ord_1", profile: { email: "a@example.com" } };
   const { ctx, calls } = mockCtx([{ body: { status: "ok", data: attendee } }]);
-  const [out] = await attendeeChanged.handleIngest(
+  const [out] = await deliver(attendeeChanged, 
     { raw: { body: ping("attendee.created", "/events/ev_1/attendees/item_1.0") }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -116,7 +116,7 @@ test("attendee-changed: fetches each attendee an order creates, under its event"
 
 test("attendee-changed: a deleted attendee is not fetched", async () => {
   const { ctx, calls } = mockCtx();
-  const [out] = await attendeeChanged.handleIngest(
+  const [out] = await deliver(attendeeChanged, 
     { raw: { body: ping("attendee.deleted", "/events/ev_1/attendees/item_1.0") }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -126,7 +126,7 @@ test("attendee-changed: a deleted attendee is not fetched", async () => {
 
 test("ticket-changed: a deleted ticket is not fetched", async () => {
   const { ctx, calls } = mockCtx();
-  const [out] = await ticketChanged.handleIngest(
+  const [out] = await deliver(ticketChanged, 
     { raw: { body: ping("offering.deleted", "/events/ev_1/tickets/tk_1") }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -153,7 +153,7 @@ test("object-changed: only combinations Cohost actually emits are subscribed", (
 test("object-changed: sends the same unified payload, fetching the object", async () => {
   const attendee = { id: "at_1", checkedIn: true };
   const { ctx, calls } = mockCtx([{ body: attendee }]);
-  const [out] = await objectChanged.handleIngest(
+  const [out] = await deliver(objectChanged, 
     { raw: { body: ping("attendee.checked_in", "/events/ev_1/attendees/at_1", ["checkedIn"]) }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -178,7 +178,7 @@ test("object-changed: sends the same unified payload, fetching the object", asyn
 test("object-changed: an order gets the order in data and its event id from contextId", async () => {
   const order = { id: "ord_1", contextId: "evt_ev_9" };
   const { ctx, calls } = mockCtx([{ body: { order, organizer: null, transaction: null, transactions: [] } }]);
-  const [out] = await objectChanged.handleIngest(
+  const [out] = await deliver(objectChanged, 
     { raw: { body: ping("order.placed", "/orders/ord_1") }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -188,7 +188,7 @@ test("object-changed: an order gets the order in data and its event id from cont
 
 test("object-changed: a deleted order is not fetched and has no event id", async () => {
   const { ctx, calls } = mockCtx();
-  const [out] = await objectChanged.handleIngest(
+  const [out] = await deliver(objectChanged, 
     { raw: { body: ping("order.deleted", "/orders/ord_1") }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
@@ -204,7 +204,7 @@ test("every trigger hands the workflow the same top-level keys", async () => {
     [objectChanged, "order.placed", "/orders/ord_1", { order: { id: "ord_1" }, transactions: [] }],
   ];
   for (const [trigger, action, path, body] of cases) {
-    const [out] = await trigger.handleIngest(
+    const [out] = await deliver(trigger, 
       { raw: { body: ping(action, path) }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
       mockCtx([{ body }]).ctx,
     );

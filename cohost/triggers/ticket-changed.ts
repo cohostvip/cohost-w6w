@@ -5,7 +5,7 @@ import {
   unsubscribeWebhook,
 } from "../lib/notification.ts";
 import { TICKET_CHANGED_OUTPUT, TICKET_CHANGED_SAMPLE } from "../lib/outputs.ts";
-import { type TriggerPayload, toPayload } from "../lib/payload.ts";
+import { type TriggerPayload, fetchOnDispatch } from "../lib/payload.ts";
 import type { TriggerDefinition } from "../lib/w6w-triggers.ts";
 
 const ACTIONS = ["created", "updated", "deleted"] as const;
@@ -53,9 +53,9 @@ const ticketChanged: TriggerDefinition<Params, TriggerPayload, SubscriptionState
     return unsubscribeWebhook(ctx, state);
   },
 
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  },
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput,
 };
 
 export default ticketChanged;

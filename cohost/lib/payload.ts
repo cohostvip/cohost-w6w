@@ -84,38 +84,79 @@ async function fetchObject(
   }
 }
 
-/** Turn a delivered Cohost webhook call into the unified {@link TriggerPayload}, fetching the object. */
-export async function toPayload(raw: unknown, ctx: HookContext): Promise<TriggerPayload> {
+/**
+ * The unified {@link TriggerPayload} from the webhook ping alone — no network, so the receive can be
+ * acknowledged at once. `data` is `null` (and an order has no `meta.transactions`) until
+ * {@link withObject} fetches the object, which the trigger's `parseOutput` does at dispatch.
+ */
+export function pingPayload(raw: unknown): TriggerPayload {
   const ping = pingOf(raw);
-  const dot = ping.action.indexOf(".");
-  const type = dot > 0 ? ping.action.slice(0, dot) : ping.action;
-  const what = dot > 0 ? ping.action.slice(dot + 1) : "";
+  const { type } = actionParts(ping.action);
   const segments = ping.context.resourcePath.split("/").filter(Boolean);
-  const id = segments[segments.length - 1];
-  let eventId = segments[0] === "events" && segments[1] ? segments[1] : null;
-
-  const { data, transactions } = what === "deleted"
-    ? { data: null, transactions: type === "order" ? [] : undefined }
-    : await fetchObject(new CohostClient(ctx), type, id, eventId);
-
-  // An order is not nested under its event; its `contextId` (`evt_<id>`) names it.
-  const contextId = type === "order" ? (data as OrderDetails["order"])?.contextId : undefined;
-  if (!eventId && typeof contextId === "string" && contextId.startsWith("evt_")) eventId = contextId.slice(4);
-
   return {
     urn: ping.urn,
     action: ping.action,
     type,
-    id,
+    id: segments[segments.length - 1],
     timestamp: ping.timestamp,
-    data,
+    data: null,
     meta: {
       changedFields: ping.data?.changedFields ?? [],
       companyId: ping.context.companyId,
-      eventId,
+      eventId: segments[0] === "events" && segments[1] ? segments[1] : null,
       resourcePath: ping.context.resourcePath,
       deliveryId: ping.id,
-      ...(transactions ? { transactions } : {}),
     },
   };
+}
+
+/**
+ * Fill a {@link pingPayload} with the changed object (`data`) and, for an order, its payments
+ * (`meta.transactions`) and its event (`meta.eventId`, from the order's `contextId`). A payload
+ * that already carries `data` is returned as is: it was fetched when it was received (an event
+ * stored before the fetch moved to dispatch).
+ */
+export async function withObject(payload: TriggerPayload, ctx: HookContext): Promise<TriggerPayload> {
+  if (payload.data !== null) return payload;
+  const { type, what } = actionParts(payload.action);
+  const { data, transactions } = what === "deleted"
+    ? { data: null, transactions: type === "order" ? [] : undefined }
+    : await fetchObject(new CohostClient(ctx), type, payload.id, payload.meta.eventId);
+
+  // An order is not nested under its event; its `contextId` (`evt_<id>`) names it.
+  let eventId = payload.meta.eventId;
+  const contextId = type === "order" ? (data as OrderDetails["order"])?.contextId : undefined;
+  if (!eventId && typeof contextId === "string" && contextId.startsWith("evt_")) eventId = contextId.slice(4);
+
+  return {
+    ...payload,
+    data,
+    meta: { ...payload.meta, eventId, ...(transactions ? { transactions } : {}) },
+  };
+}
+
+/** Turn a delivered Cohost webhook call into the unified {@link TriggerPayload}, fetching the object. */
+export function toPayload(raw: unknown, ctx: HookContext): Promise<TriggerPayload> {
+  return withObject(pingPayload(raw), ctx);
+}
+
+/**
+ * The receive/dispatch pair every notification trigger uses. Cohost's webhook is only a
+ * notification, so the object has to be fetched — but not while Cohost waits for the receive to
+ * answer: `handleIngest` runs inside that request, so it only reads the ping, and the fetch runs
+ * in `parseOutput`, after w6w has acknowledged the delivery. A failed fetch there is retried by
+ * w6w's dispatcher instead of failing the delivery.
+ */
+export const fetchOnDispatch = {
+  handleIngest({ raw }: { raw: unknown }): TriggerPayload[] {
+    return [pingPayload(raw)];
+  },
+  parseOutput({ normalized }: { normalized: TriggerPayload }, ctx: HookContext): Promise<TriggerPayload> {
+    return withObject(normalized, ctx);
+  },
+};
+
+function actionParts(action: string): { type: string; what: string } {
+  const dot = action.indexOf(".");
+  return dot > 0 ? { type: action.slice(0, dot), what: action.slice(dot + 1) } : { type: action, what: "" };
 }

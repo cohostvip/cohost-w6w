@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { mockCtx } from "../_helpers.ts";
+import { deliver, mockCtx } from "../_helpers.ts";
 import orderPlaced from "../../triggers/order-placed.ts";
 
 const PING = {
@@ -30,11 +30,11 @@ test("order-placed: onUnsubscribe DELETEs /webhooks/{id} from state", async () =
   expect(new URL(calls[0].url).pathname).toBe("/v1/webhooks/wh_1");
 });
 
-test("order-placed: handleIngest sends the unified payload — the fetched order in data, its payments in meta", async () => {
+test("order-placed: a delivery sends the unified payload — the fetched order in data, its payments in meta", async () => {
   const order = { id: "ord_abc", status: "placed", orderNumber: "CH-100245", contextId: "evt_ev_1" };
   const transactions = [{ provider: "authnet", status: "approved" }];
   const { ctx, calls } = mockCtx([{ body: { order, organizer: null, transaction: null, transactions } }]);
-  const events = await orderPlaced.handleIngest(
+  const events = await deliver(orderPlaced, 
     { raw: { body: PING }, params: {}, state: { webhookId: "wh_1" }, subscriptionId: "sub_1" },
     ctx,
   );
