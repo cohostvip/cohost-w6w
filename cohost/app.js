@@ -760,33 +760,53 @@ async function fetchObject(client, type, id, eventId) {
       return { data: null };
   }
 }
-async function toPayload(raw, ctx) {
+function pingPayload(raw) {
   const ping = pingOf(raw);
-  const dot = ping.action.indexOf(".");
-  const type = dot > 0 ? ping.action.slice(0, dot) : ping.action;
-  const what = dot > 0 ? ping.action.slice(dot + 1) : "";
+  const { type } = actionParts(ping.action);
   const segments = ping.context.resourcePath.split("/").filter(Boolean);
-  const id = segments[segments.length - 1];
-  let eventId = segments[0] === "events" && segments[1] ? segments[1] : null;
-  const { data, transactions } = what === "deleted" ? { data: null, transactions: type === "order" ? [] : void 0 } : await fetchObject(new CohostClient(ctx), type, id, eventId);
-  const contextId = type === "order" ? data?.contextId : void 0;
-  if (!eventId && typeof contextId === "string" && contextId.startsWith("evt_")) eventId = contextId.slice(4);
   return {
     urn: ping.urn,
     action: ping.action,
     type,
-    id,
+    id: segments[segments.length - 1],
     timestamp: ping.timestamp,
-    data,
+    data: null,
     meta: {
       changedFields: ping.data?.changedFields ?? [],
       companyId: ping.context.companyId,
-      eventId,
+      eventId: segments[0] === "events" && segments[1] ? segments[1] : null,
       resourcePath: ping.context.resourcePath,
-      deliveryId: ping.id,
-      ...transactions ? { transactions } : {}
+      deliveryId: ping.id
     }
   };
+}
+async function withObject(payload, ctx) {
+  if (payload.data !== null) return payload;
+  const { type, what } = actionParts(payload.action);
+  const { data, transactions } = what === "deleted" ? { data: null, transactions: type === "order" ? [] : void 0 } : await fetchObject(new CohostClient(ctx), type, payload.id, payload.meta.eventId);
+  let eventId = payload.meta.eventId;
+  const contextId = type === "order" ? data?.contextId : void 0;
+  if (!eventId && typeof contextId === "string" && contextId.startsWith("evt_")) eventId = contextId.slice(4);
+  return {
+    ...payload,
+    data,
+    meta: { ...payload.meta, eventId, ...transactions ? { transactions } : {} }
+  };
+}
+function toPayload(raw, ctx) {
+  return withObject(pingPayload(raw), ctx);
+}
+var fetchOnDispatch = {
+  handleIngest({ raw }) {
+    return [pingPayload(raw)];
+  },
+  parseOutput({ normalized }, ctx) {
+    return withObject(normalized, ctx);
+  }
+};
+function actionParts(action) {
+  const dot = action.indexOf(".");
+  return dot > 0 ? { type: action.slice(0, dot), what: action.slice(dot + 1) } : { type: action, what: "" };
 }
 
 // triggers/order-placed.ts
@@ -802,9 +822,9 @@ var orderPlaced = {
   onUnsubscribe({ state }, ctx) {
     return unsubscribeWebhook(ctx, state);
   },
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  }
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput
 };
 var order_placed_default = orderPlaced;
 
@@ -821,9 +841,9 @@ var orderChanged = {
   onUnsubscribe({ state }, ctx) {
     return unsubscribeWebhook(ctx, state);
   },
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  }
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput
 };
 var order_changed_default = orderChanged;
 
@@ -840,9 +860,9 @@ var orderConfirmationRequested = {
   onUnsubscribe({ state }, ctx) {
     return unsubscribeWebhook(ctx, state);
   },
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  }
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput
 };
 var order_confirmation_requested_default = orderConfirmationRequested;
 
@@ -877,9 +897,9 @@ var eventChanged = {
   onUnsubscribe({ state }, ctx) {
     return unsubscribeWebhook(ctx, state);
   },
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  }
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput
 };
 var event_changed_default = eventChanged;
 
@@ -912,9 +932,9 @@ var ticketChanged = {
   onUnsubscribe({ state }, ctx) {
     return unsubscribeWebhook(ctx, state);
   },
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  }
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput
 };
 var ticket_changed_default = ticketChanged;
 
@@ -1279,9 +1299,9 @@ var attendeeChanged = {
   onUnsubscribe({ state }, ctx) {
     return unsubscribeWebhook(ctx, state);
   },
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  }
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput
 };
 var attendee_changed_default = attendeeChanged;
 
@@ -1347,9 +1367,9 @@ var objectChanged = {
   onUnsubscribe({ state }, ctx) {
     return unsubscribeWebhook(ctx, state);
   },
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  }
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput
 };
 var object_changed_default = objectChanged;
 
