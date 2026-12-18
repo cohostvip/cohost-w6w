@@ -53,6 +53,16 @@ export type HandleIngestHook<P = Record<string, unknown>, S = unknown, E = unkno
   ctx: HookContext,
 ) => E[] | Promise<E[]>;
 
+/**
+ * Trigger `parseOutput` — the run-time output parser. Maps a stored event (what `handleIngest`
+ * returned) to the value that becomes the run's `trigger.event`; runs at dispatch, after the
+ * receive has been acknowledged. For a webhook-type row `call` is the stored, masked call.
+ */
+export type ParseOutputHook<E = unknown, O = unknown> = (
+  input: { call: unknown; normalized: E; subscriptionId: string },
+  ctx: HookContext,
+) => O | Promise<O>;
+
 /** A trigger module's default export: config and behavior co-located. */
 export interface TriggerDefinition<
   P = Record<string, unknown>,
@@ -62,6 +72,7 @@ export interface TriggerDefinition<
   onSubscribe?: OnSubscribeHook<P, S>;
   onUnsubscribe?: OnUnsubscribeHook<P, S>;
   handleIngest: HandleIngestHook<P, S, E>;
+  parseOutput?: ParseOutputHook<E>;
   /**
    * Fills the trigger's `source: "resolveFields"` params while the user edits the form — the
    * Action contract of the same name, applied to a trigger's form. Ahead of w6w: the host runs it

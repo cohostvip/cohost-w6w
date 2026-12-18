@@ -5,7 +5,7 @@ import {
   unsubscribeWebhook,
 } from "../lib/notification.ts";
 import { ATTENDEE_CHANGED_OUTPUT, ATTENDEE_CHANGED_SAMPLE } from "../lib/outputs.ts";
-import { type TriggerPayload, toPayload } from "../lib/payload.ts";
+import { type TriggerPayload, fetchOnDispatch } from "../lib/payload.ts";
 import type { TriggerDefinition } from "../lib/w6w-triggers.ts";
 
 /** The `attendee.*` webhook events Cohost emits. Attendees have no `updated` event. */
@@ -59,9 +59,9 @@ const attendeeChanged: TriggerDefinition<Params, TriggerPayload, SubscriptionSta
     return unsubscribeWebhook(ctx, state);
   },
 
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  },
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput,
 };
 
 export default attendeeChanged;
