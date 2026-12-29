@@ -14,7 +14,7 @@ test("action keys are unique", () => {
 
 test("one action per backend-ops SDK endpoint", () => {
   // The `format` actions are local conversions and the `urn` actions read private
-  // endpoints — neither is an SDK endpoint. 49 = the 28 catalogued endpoints plus 21 public
+  // endpoints — neither is an SDK endpoint. 70 = the 28 catalogued endpoints plus 42 public
   // ones not yet wrapped by the Node SDK: `get-event-attendee`
   // (`GET /events/{id}/attendees/{attendeeId}`), `upsert-order` (`POST /orders`), and the 13
   // sales-channel actions (`resource: channel`) — channel CRUD and its events, listings and
@@ -22,8 +22,9 @@ test("one action per backend-ops SDK endpoint", () => {
   // (`GET /events/{id}` + `/tickets`) and `list-channel-event-tickets` (`GET /events/{id}/tickets`),
   // both with `x-cohost-channel-id`, plus `get-channel-event-snapshot` (channel view + owner reads + RMS lookups); and the 6 price-formula actions (`resource: price-formula`) —
   // formula CRUD under `/company/price-formulas`, plus `assign-price-formula` (the event's channel
-  // customization, `GET`+`PUT /events/{id}/channels/{channelId}/customization`).
-  expect(app.actions.filter((a) => a.resource !== "format" && a.resource !== "urn")).toHaveLength(49);
+  // customization, `GET`+`PUT /events/{id}/channels/{channelId}/customization`);
+  // and the 21 form actions (`resource: form`) under `/forms`.
+  expect(app.actions.filter((a) => a.resource !== "format" && a.resource !== "urn")).toHaveLength(70);
 });
 
 test("every fetch action takes a friendly flag, off by default", () => {
@@ -87,6 +88,9 @@ test("actions that create or send are not marked idempotent", () => {
     "create-coupon",
     "create-organizer",
     "send-order-confirmation",
+    "create-form",
+    "send-form",
+    "create-form-link",
   ];
   for (const key of unsafe) {
     const action = app.actions.find((a) => a.key === key);

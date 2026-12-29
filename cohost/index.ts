@@ -8,6 +8,7 @@ import eventChanged from "./triggers/event-changed.ts";
 import ticketChanged from "./triggers/ticket-changed.ts";
 import channelChanged from "./triggers/channel-changed.ts";
 import attendeeChanged from "./triggers/attendee-changed.ts";
+import formSubmitted from "./triggers/form-submitted.ts";
 import objectChanged from "./triggers/object-changed.ts";
 import channelEventChanged from "./triggers/channel-event-changed.ts";
 
@@ -68,6 +69,29 @@ import createOrganizer from "./actions/create-organizer.ts";
 import updateOrganizer from "./actions/update-organizer.ts";
 import deleteOrganizer from "./actions/delete-organizer.ts";
 
+// Forms
+import listForms from "./actions/list-forms.ts";
+import getForm from "./actions/get-form.ts";
+import createForm from "./actions/create-form.ts";
+import updateForm from "./actions/update-form.ts";
+import saveFormDraft from "./actions/save-form-draft.ts";
+import publishForm from "./actions/publish-form.ts";
+import sendForm from "./actions/send-form.ts";
+import askForm from "./actions/ask-form.ts";
+import listFormAsks from "./actions/list-form-asks.ts";
+import updateFormAsk from "./actions/update-form-ask.ts";
+import stopAskingForm from "./actions/stop-asking-form.ts";
+import listFormRequirements from "./actions/list-form-requirements.ts";
+import exemptFromForm from "./actions/exempt-from-form.ts";
+import removeFormExemption from "./actions/remove-form-exemption.ts";
+import createFormLink from "./actions/create-form-link.ts";
+import listFormLinks from "./actions/list-form-links.ts";
+import revokeFormLink from "./actions/revoke-form-link.ts";
+import listFormSubmissions from "./actions/list-form-submissions.ts";
+import getFormSubmission from "./actions/get-form-submission.ts";
+import reviewFormSubmission from "./actions/review-form-submission.ts";
+import deleteFormSubmissionFiles from "./actions/delete-form-submission-files.ts";
+
 // Users
 import getMe from "./actions/get-me.ts";
 import getUser from "./actions/get-user.ts";
@@ -93,7 +117,7 @@ import { withFriendlyOutput } from "./lib/friendly-output.ts";
  *
  * Triggers are how workflows *start* (`order-placed`, `order-changed`,
  * `order-confirmation-requested`, `event-changed`, `ticket-changed`,
- * `attendee-changed` and the general `object-changed`); actions are how they read and write
+ * `attendee-changed`, `form-submitted` and the general `object-changed`); actions are how they read and write
  * Cohost. The action set mirrors the **backend-ops** slice of the public API
  * surface published by `@cohostvip/cohost-node` — events, tickets, orders,
  * coupons, organizers and users — catalogued in
@@ -114,6 +138,11 @@ import { withFriendlyOutput } from "./lib/friendly-output.ts";
  * others; `remove-urn` removes a URN with all of its mappings. Neither deletes the objects.
  * `create-urn` builds a connected service's source URN (`urn:1:<company>:<connection>:<path>`)
  * locally, from a resource URI and the connection it came from, with no API call.
+ *
+ * The `form` actions cover the Forms API (`/forms`), which the SDK does not wrap yet: the forms
+ * themselves, who is asked, personal links, answers and their review. `send-form` is the one most
+ * workflows need: it asks one order, attendee or person and returns the link to send them, since
+ * Cohost emails nobody. Opening an uploaded file is left out: it returns bytes, not data.
  *
  * Two more actions sit outside that mirror: `friendly-value` and `friendly-data`
  * turn Cohost amounts and UTC timestamps into display-ready fields (see
@@ -197,6 +226,28 @@ export default {
     updatePriceFormula,
     deletePriceFormula,
     assignPriceFormula,
+    // forms
+    listForms,
+    getForm,
+    createForm,
+    updateForm,
+    saveFormDraft,
+    publishForm,
+    sendForm,
+    askForm,
+    listFormAsks,
+    updateFormAsk,
+    stopAskingForm,
+    listFormRequirements,
+    exemptFromForm,
+    removeFormExemption,
+    createFormLink,
+    listFormLinks,
+    revokeFormLink,
+    listFormSubmissions,
+    getFormSubmission,
+    reviewFormSubmission,
+    deleteFormSubmissionFiles,
     // users
     getMe,
     getUser,
@@ -222,6 +273,7 @@ export default {
     eventChanged,
     ticketChanged,
     attendeeChanged,
+    formSubmitted,
     objectChanged,
     channelEventChanged,
     channelChanged,
