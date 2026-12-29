@@ -183,7 +183,7 @@ trigger's declared envelope identical.
 
 | Key | Endpoint |
 | --- | --- |
-| `list-orders` | `GET /orders` |
+| `list-orders` | `GET /orders` (filter by status, event, total, date; sort by total) |
 | `get-order` | `GET /orders/{id}` |
 | `list-order-attendees` | `GET /orders/{id}/attendees` |
 | `send-order-confirmation` | `POST /orders/{id}/send-confirmation` |
