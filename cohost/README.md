@@ -36,6 +36,7 @@ cohost/
 │   ├── event-changed.ts                  # fires on `event.*`
 │   ├── ticket-changed.ts                 # fires on `offering.*`
 │   ├── attendee-changed.ts               # fires on `attendee.*` (one per attendee an order creates)
+│   ├── form-submitted.ts                 # fires on `form.*` (submitted by default)
 │   ├── object-changed.ts                 # general: any picked type × action
 │   ├── channel-event-changed.ts          # fires on `channelEvent.*` (one per channel listing)
 │   └── channel-changed.ts                # one trigger for a channel: `event.change` (`channelEvent.*`) + `ticket.change` (`offering.*`, listed events only)
@@ -46,6 +47,7 @@ cohost/
     ├── types.ts             # minimal structural types for the resources
     ├── notification.ts      # the webhook ping; shared subscribe/unsubscribe
     ├── payload.ts           # ping → the one trigger payload {urn, action, type, id, timestamp, data, meta}
+    ├── forms.ts             # the form picker, form targets and shared form params
     ├── friendly.ts          # amounts + UTC timestamps → display-ready fields
     ├── friendly-output.ts   # the `friendly` flag on every fetch action
     └── w6w-triggers.ts      # forward-compat shim: trigger types not yet in @w6w/types
@@ -66,6 +68,10 @@ cohost/
   (created only by default). A placed order creates one attendee per admission, so a
   3-ticket order runs the workflow three times — once per guest. `data.orderId` leads
   to `get-order`.
+- **Form Submitted** — fires on `form.submitted` / `accepted` / `changes_requested`
+  (submitted only by default). `data` is the submission with its answers, as
+  `get-form-submission` returns it; `data.subjectType` and `data.subjectId` say which order,
+  attendee or person it is for. `meta.eventId` is `null`.
 - **Object Changed** — the general trigger. Pick the types (event, ticket/offering,
   order, attendee) and actions (created, updated, deleted by default; also published,
   placed, refunded, checked in); it subscribes to every combination Cohost emits.
@@ -111,7 +117,7 @@ same place whichever trigger started the run:
 {
   "urn": "urn:1:co_1:cohost-falcon:/orders/ord_1", // the object that changed
   "action": "order.placed",                         // <type>.<what happened>: event.updated, offering.deleted, …
-  "type": "order",                                  // event | offering | order | attendee
+  "type": "order",                                  // event | offering | order | attendee | form
   "id": "ord_1",                                    // the object's own id
   "timestamp": "2026-11-01T20:34:10.000Z",
   "data": { "...": "the object" },                  // null once deleted
@@ -177,7 +183,7 @@ trigger's declared envelope identical.
 
 | Key | Endpoint |
 | --- | --- |
-| `list-orders` | `GET /orders` |
+| `list-orders` | `GET /orders` (filter by status, event, total, date; sort by total) |
 | `get-order` | `GET /orders/{id}` |
 | `list-order-attendees` | `GET /orders/{id}/attendees` |
 | `send-order-confirmation` | `POST /orders/{id}/send-confirmation` |
@@ -326,6 +332,53 @@ A ticket's channel price follows this order of precedence:
 3. the listing's formula;
 4. the listing's markup;
 5. the event's own price.
+
+### Forms (`resource: form`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-forms` | `GET /forms` |
+| `get-form` | `GET /forms/{id}`, `/draft` or `/versions/{number}` |
+| `create-form` | `POST /forms` |
+| `update-form` | `PATCH /forms/{id}` (rename, archive, restore) |
+| `save-form-draft` | `PUT /forms/{id}/draft` |
+| `publish-form` | `POST /forms/{id}/publish` |
+| `send-form` | `POST /forms/{id}/send` |
+| `ask-form` | `POST /forms/{id}/attachments` |
+| `list-form-asks` | `GET /forms/attachments` |
+| `update-form-ask` | `PATCH /forms/attachments/{id}` |
+| `stop-asking-form` | `DELETE /forms/attachments/{id}` |
+| `list-form-requirements` | `GET /forms/requirements` |
+| `exempt-from-form` | `PUT /forms/{id}/exemptions` |
+| `remove-form-exemption` | `DELETE /forms/{id}/exemptions/{exemptionId}` |
+| `create-form-link` | `POST /forms/links` |
+| `list-form-links` | `GET /forms/links` |
+| `revoke-form-link` | `DELETE /forms/links/{id}` |
+| `list-form-submissions` | `GET /forms/submissions` |
+| `get-form-submission` | `GET /forms/submissions/{id}` |
+| `review-form-submission` | `POST /forms/submissions/{id}/review` |
+| `delete-form-submission-files` | `DELETE /forms/submissions/{id}/files` |
+
+**Send Form** is the step most workflows need. For example, to have every order over $1,000
+sign a waiver: **Order Placed** → a condition on `data.costs.total` → **Send Form** with the
+target `data.id` → your own email step with `link.url`. Cohost emails nobody. Anyone who has the
+link can answer, so treat it as a secret; it is returned once and never logged. Running the step
+again makes a new link and leaves the earlier ones working.
+
+If the form was added to the event as "No one yet, I will send it myself" (`ask-form` with
+`manual`), Send Form uses the settings chosen there. Otherwise the form is required and holds
+nothing back. A workflow runs just after the order, so "No tickets until it is complete" cannot
+call back tickets that were already sent. To hold them from the start, ask the form on the event
+or ticket type with `ask-form`.
+
+- A target is an ID with its kind, a Cohost URN, or a json_id such as `ord_…`.
+- `ask-form` returns the existing ask, with `alreadyAsked: true`, when the same one is there
+  already. The three removal steps succeed with `removed: false` when there is nothing left to
+  remove.
+- Reading answers needs `form.submission.read`, reviewing them `form.submission.review`. Send
+  Form needs `form.write` plus write access to the order or, for an attendee, its event.
+- Opening an uploaded file is not covered: it returns the file itself, and Cohost logs who
+  opened it. Do that in the dashboard.
 
 ### Users (`resource: user`)
 

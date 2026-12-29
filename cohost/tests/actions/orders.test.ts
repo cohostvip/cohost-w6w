@@ -13,10 +13,34 @@ test("list-orders: GETs /orders with status + date filters and pagination", asyn
   const url = new URL(calls[0].url);
   expect(url.pathname).toBe("/v1/orders");
   expect(url.searchParams.get("status")).toBe("placed");
-  expect(url.searchParams.get("startDate")).toBe("2026-01-01");
-  expect(url.searchParams.get("endDate")).toBe("2026-02-01");
+  // The names the API reads; it ignores `startDate` / `endDate`.
+  expect(url.searchParams.get("createdFrom")).toBe("2026-01-01T00:00:00.000Z");
+  expect(url.searchParams.get("createdTo")).toBe("2026-02-01T00:00:00.000Z");
+  expect(url.searchParams.has("startDate")).toBe(false);
   expect(url.searchParams.get("page")).toBe("3");
   expect(url.searchParams.get("size")).toBe("50");
+});
+
+test("list-orders: filters by event and total, and sorts", async () => {
+  const { ctx, calls } = mockCtx([{ body: [] }]);
+  await listOrders.execute(
+    { event: "a1, evt_b2,urn:1:co_1:cohost-falcon:/events/c3", totalMin: 500, totalMax: 0, orderBy: "total", order: "desc" },
+    ctx,
+  );
+  expect(Object.fromEntries(new URL(calls[0].url).searchParams)).toEqual({
+    contextId: "evt_a1,evt_b2,evt_c3",
+    totalMin: "500",
+    totalMax: "0",
+    orderBy: "total",
+    order: "desc",
+  });
+});
+
+test("list-orders: refuses a total or date it cannot read instead of listing everything", async () => {
+  const { ctx, calls } = mockCtx([]);
+  await expect(listOrders.execute({ totalMin: "abc" as never }, ctx)).rejects.toThrow("Total from: not a number");
+  await expect(listOrders.execute({ startDate: "soon" }, ctx)).rejects.toThrow("Start Date: not a date");
+  expect(calls).toHaveLength(0);
 });
 
 test("list-orders: omits absent filters entirely", async () => {

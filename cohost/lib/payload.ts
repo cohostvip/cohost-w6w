@@ -1,5 +1,6 @@
 import type { HookContext } from "@w6w/types";
 import { CohostClient } from "./client.ts";
+import { withSubjectId } from "./forms.ts";
 import { pingOf } from "./notification.ts";
 
 /**
@@ -10,7 +11,7 @@ import { pingOf } from "./notification.ts";
  * {
  *   "urn": "urn:1:co_1:cohost-falcon:/orders/ord_1", // the object that changed
  *   "action": "order.placed",                         // the Cohost event: <type>.<what happened>
- *   "type": "order",                                  // event | offering | order | attendee
+ *   "type": "order",                                  // event | offering | order | attendee | form
  *   "id": "ord_1",                                    // the object's own id
  *   "timestamp": "2026-11-01T20:34:10.000Z",          // when it happened (UTC)
  *   "data": { ... },                                  // the object itself; null once deleted
@@ -26,7 +27,7 @@ import { pingOf } from "./notification.ts";
  * ```
  *
  * `data` is the object exactly as its `get-*` action returns it (`get-event`, `get-event-ticket`,
- * `get-event-attendee`, and `get-order`'s `order`), fetched when the trigger fires — Cohost's
+ * `get-event-attendee`, `get-form-submission`, and `get-order`'s `order`), fetched when the trigger fires — Cohost's
  * webhook is only a notification and never carries the object.
  */
 export interface TriggerPayload<T = unknown> {
@@ -79,6 +80,9 @@ async function fetchObject(
       const order = details && typeof details === "object" && "order" in details ? details.order : details;
       return { data: order ?? null, transactions: details?.transactions ?? [] };
     }
+    // Answers can be personal, so Cohost's event only names the submission.
+    case "form":
+      return { data: withSubjectId(await client.request<{ subject?: unknown }>(`/forms/submissions/${enc(id)}`)) };
     default:
       return { data: null };
   }
