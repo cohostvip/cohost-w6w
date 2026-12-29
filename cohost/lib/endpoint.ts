@@ -147,7 +147,7 @@ export function endpoint(spec: EndpointSpec): AnyActionDefinition {
         if (pathKeys.includes(param.key)) continue;
         let raw = input[param.key];
         // The attendee list pages only when a size is sent; a page alone would return every row.
-        if (param.key === "size" && input.page && !raw) raw = DEFAULT_PAGE_SIZE;
+        if (param.key === "size" && input.page && !raw && spec.query?.size === undefined) raw = DEFAULT_PAGE_SIZE;
         if (param.collection && !param.format && typeof raw === "string" && raw) {
           raw = resourceId(raw.trim(), param.collection);
         }

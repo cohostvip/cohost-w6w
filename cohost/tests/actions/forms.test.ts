@@ -18,6 +18,26 @@ test("list-form-responses: filters by form and target", async () => {
   expect(url.href).toContain("ord_o1");
 });
 
+test("list-form-attachments: always asks for a page, and filters by when it was attached", async () => {
+  const pagination = { page: 1, size: 100, total: 101, pageCount: 2, hasMore: true };
+  const run = async (input: Record<string, unknown>) => {
+    const { ctx, calls } = mockCtx([{ body: { status: "ok", data: [{ id: "a1" }], pagination } }]);
+    const result = await action("list-form-attachments").execute({ form: "f1", ...input }, ctx);
+    expect(result).toEqual({ results: [{ id: "a1" }], pagination });
+    return Object.fromEntries(new URL(calls[0].url).searchParams);
+  };
+  expect(await run({})).toEqual({ formId: "f1", size: "100" });
+  expect(await run({ page: 2 })).toEqual({ formId: "f1", size: "100", page: "2" });
+  expect(await run({ size: 10, attachedFrom: "2026-12-01", attachedTo: "2026-12-31T00:00", ask: "order", required: "false" })).toEqual({
+    formId: "f1",
+    size: "10",
+    attachedFrom: "2026-12-01",
+    attachedTo: "2026-12-31T00:00Z",
+    ask: "order",
+    required: "false",
+  });
+});
+
 test("get-form-response-file: returns the bytes as base64", async () => {
   const { ctx, calls } = mockCtx([{ body: "hello", headers: { "content-type": "image/png" } }]);
   expect(await action("get-form-response-file").execute({ response: "s1", file: "f 1" }, ctx)).toEqual({
