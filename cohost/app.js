@@ -740,6 +740,347 @@ var CHANNEL_CHANGED_SAMPLE = {
   type: "channelEvent",
   id: ID.event
 };
+var FORM_OUTPUT = [
+  s("id", "Form ID"),
+  s("jsonId", "Form json_id (frm_\u2026)"),
+  s("name", "Name"),
+  n("publishedVersion", "Published version (null while not published)"),
+  n("draftVersion", "Draft version (null when there is no draft)"),
+  n("minVersion", "Oldest version whose answers still count"),
+  n("attachmentCount", "Places it is asked"),
+  s("createdAt", "Created (UTC)"),
+  s("updatedAt", "Updated (UTC)"),
+  s("archivedAt", "Archived (UTC, null when not)")
+];
+var FORM_DETAIL_OUTPUT = [
+  ...FORM_OUTPUT,
+  n("version", "Version returned"),
+  s("status", "Status of that version (published, draft)"),
+  s("publishedAt", "Published (UTC)"),
+  n("specVersion", "Version of the form format"),
+  s("title", "Title shown to respondents"),
+  o("form", "Questions (JSON Schema)"),
+  o("ui", "Layout (JSON Forms UI schema)"),
+  o("translations", "Translations"),
+  o("documents", "Documents to sign")
+];
+var FORM_DRAFT_OUTPUT = [
+  ...FORM_DETAIL_OUTPUT,
+  a("issues", "What stops it from being published", [s("path", "Where"), s("message", "What is wrong")])
+];
+var FORM_ASK_OUTPUT = [
+  s("id", "Ask ID"),
+  s("formId", "Form ID"),
+  s("target", "Target (json_id)"),
+  s("ask", "Who answers (self, attendee, order, manual)"),
+  b("required", "Required"),
+  b("review", "Reviewed by the organizer"),
+  b("holdCheckIn", "Check-in waits for it"),
+  b("holdTickets", "Tickets wait for it"),
+  s("appliesFrom", "Applies to orders from (UTC)"),
+  s("createdAt", "Created (UTC)")
+];
+var FORM_LINK_OUTPUT = [
+  s("id", "Link ID"),
+  s("subject", "Who it is for (json_id)"),
+  s("formId", "Form ID (null = every form asked there)"),
+  s("createdBy", "Created by (user ID)"),
+  s("createdAt", "Created (UTC)"),
+  s("expiresAt", "Expires (UTC)"),
+  s("revokedAt", "Revoked (UTC, null when not)")
+];
+var FORM_NEW_LINK_OUTPUT = [
+  ...FORM_LINK_OUTPUT,
+  s("url", "The link to send (anyone who has it can answer)"),
+  s("token", "The link's secret")
+];
+var FORM_SUBJECT_FIELDS = [
+  s("subject", "Who it is for (json_id)"),
+  s("subjectType", "Kind (order, attendee, user, \u2026)"),
+  s("subjectId", "ID of that order, attendee or person")
+];
+var FORM_REQUIREMENT_OUTPUT = [
+  ...FORM_SUBJECT_FIELDS,
+  s("kind", "Kind of respondent"),
+  s("name", "Name"),
+  s("orderNumber", "Order number"),
+  s("eventName", "Event"),
+  s("formId", "Form ID"),
+  s("formName", "Form"),
+  b("required", "Required"),
+  b("review", "Reviewed by the organizer"),
+  b("holdCheckIn", "Check-in waits for it"),
+  b("holdTickets", "Tickets wait for it"),
+  s("status", "Status (missing, in_review, changes_requested, complete, exempt)"),
+  s("submissionId", "Submission ID"),
+  s("submittedAt", "Submitted (UTC)"),
+  s("exemptionId", "Exemption ID")
+];
+var FORM_SUBMISSION_SUMMARY_OUTPUT = [
+  s("id", "Submission ID"),
+  s("jsonId", "Submission json_id (fsb_\u2026)"),
+  s("formId", "Form ID"),
+  s("formName", "Form"),
+  n("version", "Form version answered"),
+  ...FORM_SUBJECT_FIELDS,
+  s("subjectName", "Name"),
+  s("orderNumber", "Order number"),
+  s("status", "Status (in_review, changes_requested, complete)"),
+  s("createdAt", "Submitted (UTC)"),
+  s("reviewedAt", "Reviewed (UTC)"),
+  s("reviewedBy", "Reviewed by (user ID)"),
+  s("reviewNote", "Review note"),
+  s("replacedBy", "Replaced by submission ID")
+];
+var FORM_SUBMISSION_OUTPUT = [
+  ...FORM_SUBMISSION_SUMMARY_OUTPUT,
+  o("answers", "Answers (by question key)"),
+  s("title", "Form title"),
+  o("form", "Questions (JSON Schema)"),
+  o("ui", "Layout (JSON Forms UI schema)"),
+  o("signing", "Record of signing"),
+  s("signing.signedAt", "Signed (UTC)"),
+  s("signing.ip", "IP address"),
+  s("signing.userAgent", "Browser"),
+  s("signing.locale", "Language"),
+  s("signing.definitionSha256", "Fingerprint of the form that was answered"),
+  a("files", "Uploaded files", [
+    s("id", "File ID"),
+    s("field", "Question key"),
+    s("contentType", "Type"),
+    n("size", "Size (bytes)"),
+    s("createdAt", "Uploaded (UTC)"),
+    s("deletedAt", "Deleted (UTC)"),
+    s("deleteReason", "Why it was deleted")
+  ])
+];
+var FORM_SUBMISSION_SAMPLE = {
+  id: "SampleSubmission01",
+  jsonId: "fsb_SampleSubmission01",
+  formId: "SampleForm01",
+  formName: "Waiver",
+  version: 1,
+  subject: `ord_${ID.order}`,
+  subjectType: "order",
+  subjectId: ID.order,
+  subjectName: "Sam Sample",
+  orderNumber: "10000000001",
+  status: "complete",
+  createdAt: "2026-11-01T20:34:10.000Z",
+  reviewedAt: null,
+  reviewedBy: null,
+  reviewNote: null,
+  replacedBy: null,
+  answers: { shirtSize: "M" },
+  title: "Waiver",
+  form: { type: "object", properties: { shirtSize: { type: "string", title: "Shirt size" } } },
+  ui: { type: "VerticalLayout", elements: [{ type: "Control", scope: "#/properties/shirtSize" }] },
+  signing: {
+    signedAt: "2026-11-01T20:34:10.000Z",
+    ip: "192.0.2.1",
+    userAgent: "Sample Browser",
+    locale: "en",
+    definitionSha256: "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  files: [
+    {
+      id: "SampleFile01",
+      field: "photo",
+      contentType: "image/jpeg",
+      size: 12e4,
+      createdAt: "2026-11-01T20:33:00.000Z",
+      deletedAt: null,
+      deleteReason: null
+    }
+  ]
+};
+var FORM_SUBMITTED_OUTPUT = payloadOutput("Submission", FORM_SUBMISSION_OUTPUT);
+var submitted = payloadSample("form.submitted", "/formSubmissions/SampleSubmission01", FORM_SUBMISSION_SAMPLE, []);
+var FORM_SUBMITTED_SAMPLE = { ...submitted, meta: { ...submitted.meta, eventId: null } };
+
+// lib/resource-id.ts
+function resourceId(value, collection) {
+  if (!value.startsWith("urn:")) return value;
+  const invalid = () => new Error(`Expected a ${collection} resource URN ending in /${collection}/<id>.`);
+  const match = /^urn:1:[^:\s/]+:[^:\s/]+:(\/[^?#\s]+)$/.exec(value);
+  if (!match) throw invalid();
+  let segments;
+  try {
+    segments = match[1].slice(1).split("/").map(decodeURIComponent);
+  } catch {
+    throw invalid();
+  }
+  if (segments.length % 2 !== 0 || segments.some((segment) => !segment || segment === "." || segment === ".." || /[/\\\u0000-\u001f]/.test(segment)) || segments.at(-2) !== collection) {
+    throw invalid();
+  }
+  return segments.at(-1);
+}
+
+// lib/forms.ts
+var MAX_FORM_OPTIONS = 1e3;
+var formsPath = (...parts) => ["/forms", ...parts.map((part) => encodeURIComponent(part.trim()))].join("/");
+var formIdParam = (extra = {}) => ({
+  key: "formId",
+  label: "Form",
+  type: "string",
+  options: { source: "resolveFields" },
+  config: { allowCustom: true },
+  ...extra
+});
+var formOptions = (forms) => forms.map((form) => ({
+  published: Boolean(form.publishedVersion),
+  option: {
+    value: form.id,
+    label: form.name?.trim() || form.id,
+    description: form.publishedVersion ? form.id : `not published \xB7 ${form.id}`
+  }
+})).sort((a2, b2) => Number(b2.published) - Number(a2.published) || a2.option.label.localeCompare(b2.option.label)).slice(0, MAX_FORM_OPTIONS).map(({ option }) => option);
+var resolveFormFields = async (input, ctx) => {
+  if (!input.fields.includes("formId")) return { fields: {} };
+  try {
+    const client = new CohostClient(ctx);
+    const forms = [];
+    let cursor;
+    do {
+      const page = await client.request("/forms", { query: { cursor } });
+      forms.push(...page.forms);
+      cursor = page.nextCursor;
+    } while (cursor && forms.length < MAX_FORM_OPTIONS);
+    return { fields: { formId: { options: formOptions(forms) } } };
+  } catch (error) {
+    return { fields: { formId: { error: error instanceof Error ? error.message : String(error) } } };
+  }
+};
+var TARGETS = {
+  order: { label: "Order", prefix: "ord", collection: "orders" },
+  attendee: { label: "Attendee", prefix: "att", collection: "attendees" },
+  user: { label: "Person", prefix: "usr", collection: "users" },
+  event: { label: "Event", prefix: "evt", collection: "events" },
+  ticket: { label: "Ticket type", prefix: "off", collection: "tickets" },
+  organizer: { label: "Organizer", prefix: "org", collection: "organizers" },
+  channel: { label: "Sales channel", prefix: "chn", collection: "salesChannels" }
+};
+var ALL_TARGETS = Object.keys(TARGETS);
+var ANSWERING = ["order", "attendee", "user"];
+var targetParams = ({ types = ALL_TARGETS, required = true, hint = "" } = {}) => [
+  {
+    key: "targetType",
+    label: "Kind of target",
+    type: "select",
+    ...required ? { required: true } : {},
+    default: types[0],
+    options: types.map((value) => ({ value, label: TARGETS[value].label }))
+  },
+  {
+    key: "target",
+    label: "Target ID",
+    type: "string",
+    ...required ? { required: true } : {},
+    hint: [
+      hint,
+      "The ID from an earlier step, such as an order's id. A Cohost URN or an ID that already names its kind (ord_\u2026, att_\u2026) works too, and then the kind above is not used."
+    ].filter(Boolean).join(" ")
+  }
+];
+var PREFIXED = /^(evt|off|ord|att|org|chn|usr)_./;
+function targetOf(input, types = ALL_TARGETS) {
+  const value = input.target?.trim();
+  if (!value) return void 0;
+  const allowed = (type2) => {
+    if (!types.includes(type2)) {
+      throw new Error(`Target: must be one of ${types.map((t) => TARGETS[t].label.toLowerCase()).join(", ")}`);
+    }
+    return TARGETS[type2];
+  };
+  if (PREFIXED.test(value)) {
+    allowed(ALL_TARGETS.find((type2) => TARGETS[type2].prefix === value.slice(0, 3)));
+    return value;
+  }
+  if (value.startsWith("urn:")) {
+    const collection = value.split("/").at(-2);
+    const type2 = ALL_TARGETS.find((t) => TARGETS[t].collection === collection);
+    if (!type2) throw new Error(`Target: a form cannot be asked of ${value}`);
+    return `${allowed(type2).prefix}_${resourceId(value, TARGETS[type2].collection)}`;
+  }
+  const type = input.targetType || types[0];
+  if (!(type in TARGETS)) throw new Error(`Kind of target: unknown value ${type}`);
+  return `${allowed(type).prefix}_${value}`;
+}
+function requiredTarget(input, types) {
+  const target = targetOf(input, types);
+  if (!target) throw new Error("Target ID: required");
+  return target;
+}
+function withSubjectId(row) {
+  const subject = typeof row.subject === "string" ? row.subject : "";
+  const type = PREFIXED.test(subject) ? ALL_TARGETS.find((t) => TARGETS[t].prefix === subject.slice(0, 3)) : void 0;
+  return { ...row, subjectType: type ?? null, subjectId: type ? subject.slice(4) : null };
+}
+function instantOf(label, value) {
+  if (value === void 0 || value === null || value === "") return void 0;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new Error(`${label}: not a date: ${JSON.stringify(value)}`);
+  return date.toISOString();
+}
+var EXPIRES_PARAM = {
+  key: "expiresInDays",
+  label: "Link works for (days)",
+  type: "number",
+  default: 30,
+  hint: "1 to 365.",
+  validation: { integer: true, min: 1, max: 365 }
+};
+function expiresAtOf(days) {
+  if (days === void 0 || days === null || days === "") return void 0;
+  const n2 = Number(days);
+  if (!Number.isInteger(n2) || n2 < 1 || n2 > 365) throw new Error("Link works for (days): must be a whole number from 1 to 365");
+  return new Date(Date.now() + n2 * 864e5 - 6e4).toISOString();
+}
+function objectOf(label, value) {
+  if (value === void 0 || value === null || value === "") return void 0;
+  let parsed = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      throw new Error(`${label}: not valid JSON`);
+    }
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`${label}: must be a JSON object`);
+  return parsed;
+}
+var CONTENT_PARAMS = {
+  required: [
+    { key: "form", label: "Questions", type: "json", required: true, hint: 'JSON Schema of the answers, the `form` that Get Form returns. Needs "additionalProperties": false.' },
+    { key: "ui", label: "Layout", type: "json", required: true, hint: "JSON Forms UI schema, the `ui` that Get Form returns." }
+  ],
+  optional: [
+    { key: "title", label: "Title", type: "string", hint: "Shown to the people who answer." },
+    { key: "translations", label: "Translations", type: "json" },
+    { key: "documents", label: "Documents to sign", type: "json" }
+  ]
+};
+function contentOf(input) {
+  const form = objectOf("Questions", input.form);
+  const ui = objectOf("Layout", input.ui);
+  if (!form || !ui) throw new Error("Questions and Layout are both required");
+  return {
+    form,
+    ui,
+    title: input.title?.trim() || void 0,
+    translations: objectOf("Translations", input.translations),
+    documents: objectOf("Documents to sign", input.documents)
+  };
+}
+async function removeOnce(ctx, path, notFound) {
+  try {
+    await new CohostClient(ctx).request(path, { method: "DELETE" });
+    return { removed: true };
+  } catch (error) {
+    if (error instanceof CohostApiError && error.code === notFound) return { removed: false };
+    throw error;
+  }
+}
 
 // lib/payload.ts
 async function fetchObject(client, type, id, eventId) {
@@ -756,6 +1097,9 @@ async function fetchObject(client, type, id, eventId) {
       const order = details && typeof details === "object" && "order" in details ? details.order : details;
       return { data: order ?? null, transactions: details?.transactions ?? [] };
     }
+    // Answers can be personal, so Cohost's event only names the submission.
+    case "form":
+      return { data: withSubjectId(await client.request(`/forms/submissions/${enc(id)}`)) };
     default:
       return { data: null };
   }
@@ -1305,6 +1649,42 @@ var attendeeChanged = {
 };
 var attendee_changed_default = attendeeChanged;
 
+// triggers/form-submitted.ts
+var ACTIONS6 = ["submitted", "accepted", "changes_requested"];
+var DEFAULT_ACTIONS4 = ["submitted"];
+var formSubmitted = {
+  key: "form-submitted",
+  title: "Form Submitted",
+  description: "Fires when someone answers a Cohost form, and optionally when the answers are reviewed.",
+  params: [
+    {
+      key: "actions",
+      label: "Actions",
+      type: "multiselect",
+      hint: "Leave empty for submitted.",
+      default: [...DEFAULT_ACTIONS4],
+      options: [
+        { value: "submitted", label: "Submitted" },
+        { value: "accepted", label: "Accepted" },
+        { value: "changes_requested", label: "Changes requested" }
+      ]
+    }
+  ],
+  output: FORM_SUBMITTED_OUTPUT,
+  sample: FORM_SUBMITTED_SAMPLE,
+  async onSubscribe({ params, callbackUrl }, ctx) {
+    const events = pickValues("actions", params.actions, ACTIONS6, DEFAULT_ACTIONS4).map((a2) => `form.${a2}`);
+    return subscribeWebhook(ctx, "w6w: form submitted", callbackUrl, events);
+  },
+  onUnsubscribe({ state }, ctx) {
+    return unsubscribeWebhook(ctx, state);
+  },
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput
+};
+var form_submitted_default = formSubmitted;
+
 // triggers/object-changed.ts
 var EVENTS = {
   event: ["created", "updated", "deleted", "published"],
@@ -1313,11 +1693,11 @@ var EVENTS = {
   attendee: ["created", "deleted", "checked_in"]
 };
 var TYPES = Object.keys(EVENTS);
-var ACTIONS6 = [...new Set(Object.values(EVENTS).flat())];
-var DEFAULT_ACTIONS4 = ["created", "updated", "deleted"];
+var ACTIONS7 = [...new Set(Object.values(EVENTS).flat())];
+var DEFAULT_ACTIONS5 = ["created", "updated", "deleted"];
 function webhookEvents(params) {
   const types = pickValues("types", params.types, TYPES, TYPES);
-  const actions = pickValues("actions", params.actions, ACTIONS6, DEFAULT_ACTIONS4);
+  const actions = pickValues("actions", params.actions, ACTIONS7, DEFAULT_ACTIONS5);
   const events = types.flatMap((t) => actions.filter((a2) => EVENTS[t].includes(a2)).map((a2) => `${t}.${a2}`));
   if (events.length === 0) {
     throw new TypeError(`Cohost emits none of ${actions.join(", ")} for ${types.join(", ")}.`);
@@ -1347,7 +1727,7 @@ var objectChanged = {
       label: "Actions",
       type: "multiselect",
       hint: "Leave empty for created, updated and deleted.",
-      default: [...DEFAULT_ACTIONS4],
+      default: [...DEFAULT_ACTIONS5],
       options: [
         { value: "created", label: "Created" },
         { value: "updated", label: "Updated" },
@@ -1498,24 +1878,6 @@ var listEvents = {
   }
 };
 var list_events_default = listEvents;
-
-// lib/resource-id.ts
-function resourceId(value, collection) {
-  if (!value.startsWith("urn:")) return value;
-  const invalid = () => new Error(`Expected a ${collection} resource URN ending in /${collection}/<id>.`);
-  const match = /^urn:1:[^:\s/]+:[^:\s/]+:(\/[^?#\s]+)$/.exec(value);
-  if (!match) throw invalid();
-  let segments;
-  try {
-    segments = match[1].slice(1).split("/").map(decodeURIComponent);
-  } catch {
-    throw invalid();
-  }
-  if (segments.length % 2 !== 0 || segments.some((segment) => !segment || segment === "." || segment === ".." || /[/\\\u0000-\u001f]/.test(segment)) || segments.at(-2) !== collection) {
-    throw invalid();
-  }
-  return segments.at(-1);
-}
 
 // actions/get-event.ts
 var getEvent = {
@@ -2896,12 +3258,19 @@ var deleteEventTicket = {
 var delete_event_ticket_default = deleteEventTicket;
 
 // actions/list-orders.ts
+var contextIdOf = (events) => events?.split(",").map((event) => event.trim()).filter(Boolean).map((event) => event.startsWith("evt_") ? event : `evt_${resourceId(event, "events")}`).join(",") || void 0;
+var amountOf = (label, value) => {
+  if (value === void 0 || value === null || value === "") return void 0;
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) throw new Error(`${label}: not a number: ${JSON.stringify(value)}`);
+  return amount;
+};
 var listOrders = {
   key: "list-orders",
   type: "read",
   resource: "order",
   title: "List Orders",
-  description: "List Cohost orders, paginated.",
+  description: "List Cohost orders, paginated. Filter by event, order total, status and date.",
   params: [
     {
       key: "status",
@@ -2913,19 +3282,57 @@ var listOrders = {
         { value: "refunded", label: "Refunded" }
       ]
     },
-    { key: "startDate", label: "Start Date", type: "datetime" },
-    { key: "endDate", label: "End Date", type: "datetime" },
+    {
+      key: "event",
+      label: "Event (ID or URN)",
+      type: "string",
+      hint: "Only orders of this event. Separate several with commas."
+    },
+    {
+      key: "totalMin",
+      label: "Total from",
+      type: "number",
+      hint: "Only orders of at least this amount, e.g. 500 for $500.00."
+    },
+    { key: "totalMax", label: "Total up to", type: "number", hint: "Only orders of at most this amount." },
+    { key: "startDate", label: "Start Date", type: "datetime", hint: "Only orders created at or after this time." },
+    { key: "endDate", label: "End Date", type: "datetime", hint: "Only orders created before this time." },
+    {
+      key: "orderBy",
+      label: "Sort by",
+      type: "select",
+      hint: "Newest first when blank.",
+      options: [
+        { value: "created", label: "Date created" },
+        { value: "total", label: "Order total" },
+        { value: "orderNumber", label: "Order number" }
+      ]
+    },
+    {
+      key: "order",
+      label: "Sort direction",
+      type: "select",
+      options: [
+        { value: "desc", label: "Highest or newest first" },
+        { value: "asc", label: "Lowest or oldest first" }
+      ]
+    },
     ...paginationParams
   ],
   output: paginatedOutput("Orders"),
   async execute(input, ctx) {
-    ctx.log("info", "listing orders", { status: input.status });
+    ctx.log("info", "listing orders", { status: input.status, event: input.event });
     const client = new CohostClient(ctx);
     return client.request("/orders", {
       query: {
         status: input.status,
-        startDate: input.startDate,
-        endDate: input.endDate,
+        contextId: contextIdOf(input.event),
+        totalMin: amountOf("Total from", input.totalMin),
+        totalMax: amountOf("Total up to", input.totalMax),
+        createdFrom: instantOf("Start Date", input.startDate),
+        createdTo: instantOf("End Date", input.endDate),
+        orderBy: input.orderBy,
+        order: input.order,
         ...paginationQuery(input)
       }
     });
@@ -3329,6 +3736,671 @@ var deleteOrganizer = {
   }
 };
 var delete_organizer_default = deleteOrganizer;
+
+// actions/list-forms.ts
+var listForms = {
+  key: "list-forms",
+  type: "read",
+  resource: "form",
+  title: "List Forms",
+  description: "List your forms, newest first, 50 at a time.",
+  params: [
+    { key: "q", label: "Name contains", type: "string" },
+    { key: "archived", label: "Archived forms", type: "boolean", default: false, hint: "List the archived forms instead." },
+    { key: "cursor", label: "Cursor", type: "string", hint: "nextCursor of the previous page." }
+  ],
+  output: [
+    { key: "results", type: "array", label: "Forms", items: FORM_OUTPUT },
+    { key: "nextCursor", type: "string", label: "Cursor of the next page (null on the last)" }
+  ],
+  async execute(input, ctx) {
+    ctx.log("info", "listing forms", { archived: input.archived === true });
+    const page = await new CohostClient(ctx).request("/forms", {
+      query: { q: input.q, archived: input.archived, cursor: input.cursor }
+    });
+    return { results: page.forms, nextCursor: page.nextCursor };
+  }
+};
+var list_forms_default = listForms;
+
+// actions/get-form.ts
+var versionOf = (version) => {
+  const n2 = Number(version);
+  if (!Number.isInteger(n2) || n2 < 1) throw new Error("Version number: required, a whole number from 1");
+  return String(n2);
+};
+var getForm = {
+  key: "get-form",
+  type: "read",
+  resource: "form",
+  title: "Get Form",
+  description: "Get a form with its questions: the published version, its draft, or an earlier version.",
+  params: [
+    formIdParam({ required: true }),
+    {
+      key: "which",
+      label: "Version",
+      type: "select",
+      default: "current",
+      options: [
+        { value: "current", label: "Published (the draft while nothing is published)" },
+        { value: "draft", label: "Draft" },
+        { value: "number", label: "A version number" }
+      ]
+    },
+    { key: "version", label: "Version number", type: "number", hint: "Only for a version number.", validation: { integer: true, min: 1 } }
+  ],
+  output: FORM_DRAFT_OUTPUT,
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    ctx.log("info", "getting form", { formId: input.formId, which: input.which });
+    const rest = input.which === "draft" ? ["draft"] : input.which === "number" ? ["versions", versionOf(input.version)] : [];
+    return new CohostClient(ctx).request(formsPath(input.formId, ...rest));
+  }
+};
+var get_form_default = getForm;
+
+// actions/create-form.ts
+var createForm = {
+  key: "create-form",
+  type: "perform",
+  resource: "form",
+  title: "Create Form",
+  description: "Create a form as a draft. Publish it before asking anyone.",
+  idempotent: false,
+  params: [
+    { key: "name", label: "Name", type: "string", required: true, hint: "Only you see it." },
+    ...CONTENT_PARAMS.required,
+    ...CONTENT_PARAMS.optional
+  ],
+  output: FORM_DRAFT_OUTPUT,
+  async execute(input, ctx) {
+    ctx.log("info", "creating form");
+    return new CohostClient(ctx).request("/forms", { method: "POST", body: { name: input.name.trim(), ...contentOf(input) } });
+  }
+};
+var create_form_default = createForm;
+
+// actions/update-form.ts
+var updateForm = {
+  key: "update-form",
+  type: "perform",
+  resource: "form",
+  title: "Update Form",
+  description: "Rename, archive or restore a form. An archived form stops asking people until it is restored.",
+  idempotent: true,
+  params: [
+    formIdParam({ required: true }),
+    { key: "name", label: "Name", type: "string" },
+    { key: "archived", label: "Archived", type: "boolean", hint: "Yes archives the form, No restores it." }
+  ],
+  output: FORM_OUTPUT,
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    const body = { name: input.name?.trim() || void 0, archived: input.archived };
+    if (body.name === void 0 && body.archived === void 0) throw new Error("Nothing to change: fill in the name or Archived");
+    ctx.log("info", "updating form", { formId: input.formId, archived: input.archived });
+    return new CohostClient(ctx).request(formsPath(input.formId), { method: "PATCH", body });
+  }
+};
+var update_form_default = updateForm;
+
+// actions/save-form-draft.ts
+var saveFormDraft = {
+  key: "save-form-draft",
+  type: "perform",
+  resource: "form",
+  title: "Save Form Draft",
+  description: "Replace a form's draft. People keep answering the published version until you publish.",
+  idempotent: true,
+  params: [
+    formIdParam({ required: true }),
+    ...CONTENT_PARAMS.required,
+    ...CONTENT_PARAMS.optional
+  ],
+  output: FORM_DRAFT_OUTPUT,
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    ctx.log("info", "saving form draft", { formId: input.formId });
+    return new CohostClient(ctx).request(formsPath(input.formId, "draft"), { method: "PUT", body: contentOf(input) });
+  }
+};
+var save_form_draft_default = saveFormDraft;
+
+// actions/publish-form.ts
+var publishForm = {
+  key: "publish-form",
+  type: "perform",
+  resource: "form",
+  title: "Publish Form",
+  description: "Publish a form's draft. Fails with the list of issues when the draft is not complete.",
+  idempotent: false,
+  params: [
+    formIdParam({ required: true }),
+    {
+      key: "requireResubmission",
+      label: "Ask everyone again",
+      type: "boolean",
+      default: false,
+      hint: "Also ask the people who answered an older version."
+    }
+  ],
+  output: FORM_DETAIL_OUTPUT,
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    ctx.log("info", "publishing form", { formId: input.formId });
+    return new CohostClient(ctx).request(formsPath(input.formId, "publish"), {
+      method: "POST",
+      body: { requireResubmission: input.requireResubmission === true }
+    });
+  }
+};
+var publish_form_default = publishForm;
+
+// actions/send-form.ts
+var sendForm = {
+  key: "send-form",
+  type: "perform",
+  resource: "form",
+  title: "Send Form",
+  description: "Ask one order, attendee or person to answer a form, and get the link to send them. Cohost does not email it.",
+  idempotent: false,
+  params: [
+    formIdParam({ required: true }),
+    ...targetParams({ types: ANSWERING }),
+    EXPIRES_PARAM
+  ],
+  output: [
+    { key: "formId", type: "string", label: "Form ID" },
+    { key: "target", type: "string", label: "Who it was sent to (json_id)" },
+    { key: "alreadyAsked", type: "boolean", label: "Was asked before this step" },
+    {
+      key: "status",
+      type: "string",
+      label: "Status (missing, in_review, changes_requested, complete, exempt; null while the order is not active)"
+    },
+    { key: "link", type: "object", label: "Link" },
+    ...FORM_NEW_LINK_OUTPUT.map((field) => ({ ...field, key: `link.${field.key}` }))
+  ],
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    const target = requiredTarget(input, ANSWERING);
+    ctx.log("info", "sending form", { formId: input.formId, target });
+    return new CohostClient(ctx).request(formsPath(input.formId, "send"), {
+      method: "POST",
+      body: { target, expiresAt: expiresAtOf(input.expiresInDays) }
+    });
+  }
+};
+var send_form_default = sendForm;
+
+// actions/ask-form.ts
+var askForm = {
+  key: "ask-form",
+  type: "perform",
+  resource: "form",
+  title: "Ask Form",
+  description: "Attach a form to an event, ticket type, order, attendee, organizer, channel or person, so that they are asked.",
+  idempotent: true,
+  params: [
+    formIdParam({ required: true }),
+    ...targetParams({ types: ["event", "ticket", "order", "attendee", "user", "organizer", "channel"] }),
+    {
+      key: "ask",
+      label: "Who answers",
+      type: "select",
+      hint: "Blank asks every ticket holder of an event or ticket type, and any other target itself.",
+      options: [
+        { value: "attendee", label: "Every ticket holder (event, ticket type or order)" },
+        { value: "order", label: "Every order, once (event or ticket type)" },
+        { value: "self", label: "The target itself, once" },
+        { value: "manual", label: "No one until Send Form (event only)" }
+      ]
+    },
+    { key: "required", label: "Required", type: "boolean", default: true },
+    { key: "review", label: "I accept each answer", type: "boolean", default: false, hint: "An answer counts only once you accept it." },
+    {
+      key: "holdCheckIn",
+      label: "No check-in until it is complete",
+      type: "boolean",
+      default: false,
+      hint: "Needs a required form asked of ticket holders or orders."
+    },
+    {
+      key: "holdTickets",
+      label: "No tickets until it is complete",
+      type: "boolean",
+      default: false,
+      hint: "Same conditions. Tickets sent before this step runs are not called back."
+    },
+    { key: "appliesFrom", label: "Only orders from", type: "datetime", hint: "Blank includes the orders you already have." }
+  ],
+  output: [...FORM_ASK_OUTPUT, { key: "alreadyAsked", type: "boolean", label: "Was asked before this step" }],
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    const target = requiredTarget(input);
+    const ask = input.ask || (/^(evt|off)_/.test(target) ? "attendee" : "self");
+    ctx.log("info", "asking form", { formId: input.formId, target, ask });
+    const client = new CohostClient(ctx);
+    try {
+      const created = await client.request(formsPath(input.formId, "attachments"), {
+        method: "POST",
+        body: {
+          target,
+          ask,
+          required: input.required,
+          review: input.review,
+          holdCheckIn: input.holdCheckIn,
+          holdTickets: input.holdTickets,
+          appliesFrom: instantOf("Only orders from", input.appliesFrom)
+        }
+      });
+      return { ...created, alreadyAsked: false };
+    } catch (error) {
+      if (!(error instanceof CohostApiError && error.code === "FORM_ALREADY_ATTACHED")) throw error;
+      const rows = await client.request("/forms/attachments", { query: { target } });
+      const existing = rows.find((row) => row.formId === input.formId.trim() && row.ask === ask && !row.inherited);
+      if (!existing) throw error;
+      const { formName: _form, targetName: _target, inherited: _inherited, ...rest } = existing;
+      return { ...rest, alreadyAsked: true };
+    }
+  }
+};
+var ask_form_default = askForm;
+
+// actions/list-form-asks.ts
+var ITEMS = [
+  ...FORM_ASK_OUTPUT,
+  { key: "formName", type: "string", label: "Form" },
+  { key: "targetName", type: "string", label: "Target name" },
+  { key: "inherited", type: "boolean", label: "Comes from above the target (its event or order)" }
+];
+var listFormAsks = {
+  key: "list-form-asks",
+  type: "read",
+  resource: "form",
+  title: "List Form Asks",
+  description: "List where a form is asked, or which forms are asked of a target.",
+  params: [
+    formIdParam({ hint: "Where this form is asked. Fill in the form or the target, not both." }),
+    ...targetParams({ required: false, hint: "What is asked there." }),
+    { key: "under", label: "Include its ticket types and orders", type: "boolean", default: false, hint: "Only for an event." }
+  ],
+  output: [{ key: "results", type: "array", label: "Asks", items: ITEMS }],
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    const target = targetOf(input);
+    const formId = input.formId?.trim() || void 0;
+    if (Boolean(formId) === Boolean(target)) throw new Error("Fill in either the form or the target");
+    ctx.log("info", "listing form asks", { formId, target });
+    const results = await new CohostClient(ctx).request("/forms/attachments", {
+      query: { formId, target, under: target && input.under ? true : void 0 }
+    });
+    return { results };
+  }
+};
+var list_form_asks_default = listFormAsks;
+
+// actions/update-form-ask.ts
+var updateFormAsk = {
+  key: "update-form-ask",
+  type: "perform",
+  resource: "form",
+  title: "Update Form Ask",
+  description: "Change how a form is asked somewhere; only the fields you fill in change.",
+  idempotent: true,
+  params: [
+    { key: "askId", label: "Ask ID", type: "string", required: true, hint: "From Ask Form or List Form Asks." },
+    { key: "required", label: "Required", type: "boolean" },
+    { key: "review", label: "I accept each answer", type: "boolean", hint: "An answer counts only once you accept it." },
+    {
+      key: "holdCheckIn",
+      label: "No check-in until it is complete",
+      type: "boolean",
+      hint: "Needs a required form asked of ticket holders or orders."
+    },
+    {
+      key: "holdTickets",
+      label: "No tickets until it is complete",
+      type: "boolean",
+      hint: "Same conditions. Tickets sent before this step runs are not called back."
+    },
+    { key: "appliesFrom", label: "Only orders from", type: "datetime" },
+    { key: "clearAppliesFrom", label: "Include all orders", type: "boolean", hint: "Drops the date above." }
+  ],
+  output: FORM_ASK_OUTPUT,
+  async execute(input, ctx) {
+    const body = {
+      required: input.required,
+      review: input.review,
+      holdCheckIn: input.holdCheckIn,
+      holdTickets: input.holdTickets,
+      appliesFrom: input.clearAppliesFrom ? null : instantOf("Only orders from", input.appliesFrom)
+    };
+    if (Object.values(body).every((value) => value === void 0)) throw new Error("Nothing to change: fill in at least one field");
+    ctx.log("info", "updating form ask", { askId: input.askId });
+    return new CohostClient(ctx).request(formsPath("attachments", input.askId), { method: "PATCH", body });
+  }
+};
+var update_form_ask_default = updateFormAsk;
+
+// actions/stop-asking-form.ts
+var stopAskingForm = {
+  key: "stop-asking-form",
+  type: "perform",
+  resource: "form",
+  title: "Stop Asking Form",
+  description: "Stop asking a form somewhere. Answers already given are kept.",
+  idempotent: true,
+  params: [
+    { key: "askId", label: "Ask ID", type: "string", required: true, hint: "From Ask Form or List Form Asks." }
+  ],
+  output: [
+    { key: "removed", type: "boolean", label: "Removed now (false when it was gone already)" },
+    { key: "id", type: "string", label: "Ask ID" }
+  ],
+  async execute(input, ctx) {
+    ctx.log("info", "stopping form ask", { askId: input.askId });
+    return { ...await removeOnce(ctx, formsPath("attachments", input.askId), "FORM_ATTACHMENT_NOT_FOUND"), id: input.askId };
+  }
+};
+var stop_asking_form_default = stopAskingForm;
+
+// actions/list-form-requirements.ts
+var listFormRequirements = {
+  key: "list-form-requirements",
+  type: "read",
+  resource: "form",
+  title: "List Form Requirements",
+  description: "List who has to answer a form and where each stands, 50 at a time.",
+  params: [
+    formIdParam({ hint: "Fill in the form, the target, or both." }),
+    ...targetParams({ required: false }),
+    {
+      key: "status",
+      label: "Status",
+      type: "select",
+      options: [
+        { value: "missing", label: "Not answered" },
+        { value: "in_review", label: "Waiting for your review" },
+        { value: "changes_requested", label: "Changes requested" },
+        { value: "complete", label: "Complete" },
+        { value: "exempt", label: "Exempt" }
+      ]
+    },
+    { key: "cursor", label: "Cursor", type: "string", hint: "nextCursor of the previous page." }
+  ],
+  output: [
+    { key: "results", type: "array", label: "Requirements", items: FORM_REQUIREMENT_OUTPUT },
+    { key: "totals", type: "object", label: "How many have each status" },
+    { key: "nextCursor", type: "string", label: "Cursor of the next page (null on the last)" }
+  ],
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    const target = targetOf(input);
+    const formId = input.formId?.trim() || void 0;
+    if (!formId && !target) throw new Error("Fill in the form, the target, or both");
+    ctx.log("info", "listing form requirements", { formId, target, status: input.status });
+    const page = await new CohostClient(ctx).request("/forms/requirements", { query: { formId, target, status: input.status, cursor: input.cursor } });
+    return { results: page.requirements.map(withSubjectId), totals: page.totals, nextCursor: page.nextCursor };
+  }
+};
+var list_form_requirements_default = listFormRequirements;
+
+// actions/exempt-from-form.ts
+var exemptFromForm = {
+  key: "exempt-from-form",
+  type: "perform",
+  resource: "form",
+  title: "Exempt From Form",
+  description: "Let an order, attendee or person off a form they are asked to answer.",
+  idempotent: true,
+  params: [
+    formIdParam({ required: true }),
+    ...targetParams({ types: ANSWERING }),
+    { key: "reason", label: "Reason", type: "string", required: true }
+  ],
+  output: [{ key: "id", type: "string", label: "Exemption ID" }],
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    const subject = requiredTarget(input, ANSWERING);
+    ctx.log("info", "exempting from form", { formId: input.formId, subject });
+    return new CohostClient(ctx).request(formsPath(input.formId, "exemptions"), {
+      method: "PUT",
+      body: { subject, reason: input.reason }
+    });
+  }
+};
+var exempt_from_form_default = exemptFromForm;
+
+// actions/remove-form-exemption.ts
+var removeFormExemption = {
+  key: "remove-form-exemption",
+  type: "perform",
+  resource: "form",
+  title: "Remove Form Exemption",
+  description: "Ask someone again after they were let off a form.",
+  idempotent: true,
+  params: [
+    formIdParam({ required: true }),
+    { key: "exemptionId", label: "Exemption ID", type: "string", required: true, hint: "From Exempt From Form or List Form Requirements." }
+  ],
+  output: [
+    { key: "removed", type: "boolean", label: "Removed now (false when it was gone already)" },
+    { key: "id", type: "string", label: "Exemption ID" }
+  ],
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    ctx.log("info", "removing form exemption", { formId: input.formId, exemptionId: input.exemptionId });
+    const path = formsPath(input.formId, "exemptions", input.exemptionId);
+    return { ...await removeOnce(ctx, path, "FORM_EXEMPTION_NOT_FOUND"), id: input.exemptionId };
+  }
+};
+var remove_form_exemption_default = removeFormExemption;
+
+// actions/create-form-link.ts
+var createFormLink = {
+  key: "create-form-link",
+  type: "perform",
+  resource: "form",
+  title: "Create Form Link",
+  description: "Create a personal link to answer without signing in. It asks nothing new: use Send Form for that.",
+  idempotent: false,
+  params: [
+    ...targetParams({ types: ANSWERING }),
+    formIdParam({ hint: "Blank covers every form asked there." }),
+    EXPIRES_PARAM
+  ],
+  output: FORM_NEW_LINK_OUTPUT,
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    const subject = requiredTarget(input, ANSWERING);
+    const formId = input.formId?.trim() || void 0;
+    ctx.log("info", "creating form link", { subject, formId });
+    return new CohostClient(ctx).request("/forms/links", {
+      method: "POST",
+      body: { subject, formId, expiresAt: expiresAtOf(input.expiresInDays) }
+    });
+  }
+};
+var create_form_link_default = createFormLink;
+
+// actions/list-form-links.ts
+var listFormLinks = {
+  key: "list-form-links",
+  type: "read",
+  resource: "form",
+  title: "List Form Links",
+  description: "List the personal links of an order, attendee or person. The links themselves are not shown again.",
+  params: [
+    ...targetParams({ types: ANSWERING })
+  ],
+  output: [{ key: "results", type: "array", label: "Links", items: FORM_LINK_OUTPUT }],
+  async execute(input, ctx) {
+    const subject = requiredTarget(input, ANSWERING);
+    ctx.log("info", "listing form links", { subject });
+    return { results: await new CohostClient(ctx).request("/forms/links", { query: { subject } }) };
+  }
+};
+var list_form_links_default = listFormLinks;
+
+// actions/revoke-form-link.ts
+var revokeFormLink = {
+  key: "revoke-form-link",
+  type: "perform",
+  resource: "form",
+  title: "Revoke Form Link",
+  description: "Stop a personal link from working.",
+  idempotent: true,
+  params: [
+    { key: "linkId", label: "Link ID", type: "string", required: true }
+  ],
+  output: [
+    { key: "removed", type: "boolean", label: "Removed now (false when it was gone already)" },
+    { key: "id", type: "string", label: "Link ID" }
+  ],
+  async execute(input, ctx) {
+    ctx.log("info", "revoking form link", { linkId: input.linkId });
+    return { ...await removeOnce(ctx, formsPath("links", input.linkId), "FORM_LINK_NOT_FOUND"), id: input.linkId };
+  }
+};
+var revoke_form_link_default = revokeFormLink;
+
+// actions/list-form-submissions.ts
+var listFormSubmissions = {
+  key: "list-form-submissions",
+  type: "read",
+  resource: "form",
+  title: "List Form Submissions",
+  description: "List the answers people sent, newest first, 50 at a time, without the answers themselves.",
+  params: [
+    formIdParam(),
+    ...targetParams({ required: false }),
+    {
+      key: "status",
+      label: "Status",
+      type: "select",
+      options: [
+        { value: "in_review", label: "Waiting for your review" },
+        { value: "changes_requested", label: "Changes requested" },
+        { value: "complete", label: "Complete" }
+      ]
+    },
+    { key: "includeReplaced", label: "Include replaced answers", type: "boolean", default: false },
+    { key: "cursor", label: "Cursor", type: "string", hint: "nextCursor of the previous page." }
+  ],
+  output: [
+    { key: "results", type: "array", label: "Submissions", items: FORM_SUBMISSION_SUMMARY_OUTPUT },
+    { key: "nextCursor", type: "string", label: "Cursor of the next page (null on the last)" }
+  ],
+  resolveFields: resolveFormFields,
+  async execute(input, ctx) {
+    const target = targetOf(input);
+    ctx.log("info", "listing form submissions", { formId: input.formId, target, status: input.status });
+    const page = await new CohostClient(ctx).request(
+      "/forms/submissions",
+      {
+        query: {
+          formId: input.formId?.trim(),
+          target,
+          status: input.status,
+          includeReplaced: input.includeReplaced,
+          cursor: input.cursor
+        }
+      }
+    );
+    return { results: page.submissions.map(withSubjectId), nextCursor: page.nextCursor };
+  }
+};
+var list_form_submissions_default = listFormSubmissions;
+
+// actions/get-form-submission.ts
+var getFormSubmission = {
+  key: "get-form-submission",
+  type: "read",
+  resource: "form",
+  title: "Get Form Submission",
+  description: "Get what someone answered, with the questions they were asked, the record of signing and the list of files.",
+  params: [
+    { key: "submissionId", label: "Submission ID", type: "string", required: true }
+  ],
+  output: FORM_SUBMISSION_OUTPUT,
+  async execute(input, ctx) {
+    ctx.log("info", "getting form submission", { submissionId: input.submissionId });
+    return withSubjectId(
+      await new CohostClient(ctx).request(formsPath("submissions", input.submissionId))
+    );
+  }
+};
+var get_form_submission_default = getFormSubmission;
+
+// actions/review-form-submission.ts
+var reviewFormSubmission = {
+  key: "review-form-submission",
+  type: "perform",
+  resource: "form",
+  title: "Review Form Submission",
+  description: "Accept what someone answered, or ask them for changes.",
+  idempotent: false,
+  params: [
+    { key: "submissionId", label: "Submission ID", type: "string", required: true },
+    {
+      key: "decision",
+      label: "Decision",
+      type: "select",
+      required: true,
+      default: "accept",
+      options: [
+        { value: "accept", label: "Accept" },
+        { value: "request_changes", label: "Ask for changes" }
+      ]
+    },
+    { key: "note", label: "Note", type: "text", hint: "The respondent sees it. Needed when asking for changes." }
+  ],
+  output: [
+    { key: "id", type: "string", label: "Submission ID" },
+    { key: "status", type: "string", label: "Status (complete, changes_requested)" },
+    { key: "reviewedAt", type: "string", label: "Reviewed (UTC)" },
+    { key: "reviewNote", type: "string", label: "Note" }
+  ],
+  async execute(input, ctx) {
+    const note = input.note?.trim() || void 0;
+    if (input.decision === "request_changes" && !note) throw new Error("Note: say what needs to change");
+    ctx.log("info", "reviewing form submission", { submissionId: input.submissionId, decision: input.decision });
+    return new CohostClient(ctx).request(formsPath("submissions", input.submissionId, "review"), {
+      method: "POST",
+      body: { decision: input.decision, note }
+    });
+  }
+};
+var review_form_submission_default = reviewFormSubmission;
+
+// actions/delete-form-submission-files.ts
+var deleteFormSubmissionFiles = {
+  key: "delete-form-submission-files",
+  type: "perform",
+  resource: "form",
+  title: "Delete Form Submission Files",
+  description: "Delete the files someone uploaded, such as an ID photo you no longer need. The answers stay. This cannot be undone.",
+  idempotent: true,
+  params: [
+    { key: "submissionId", label: "Submission ID", type: "string", required: true },
+    { key: "reason", label: "Reason", type: "string", required: true, hint: "Kept with the submission." }
+  ],
+  output: [
+    { key: "deleted", type: "number", label: "Files deleted" },
+    { key: "id", type: "string", label: "Submission ID" }
+  ],
+  async execute(input, ctx) {
+    ctx.log("info", "deleting form submission files", { submissionId: input.submissionId });
+    const { deleted } = await new CohostClient(ctx).request(
+      formsPath("submissions", input.submissionId, "files"),
+      { method: "DELETE", body: { reason: input.reason } }
+    );
+    return { deleted, id: input.submissionId };
+  }
+};
+var delete_form_submission_files_default = deleteFormSubmissionFiles;
 
 // actions/get-me.ts
 var getMe = {
@@ -4268,6 +5340,28 @@ var index_default = {
     update_price_formula_default,
     delete_price_formula_default,
     assign_price_formula_default,
+    // forms
+    list_forms_default,
+    get_form_default,
+    create_form_default,
+    update_form_default,
+    save_form_draft_default,
+    publish_form_default,
+    send_form_default,
+    ask_form_default,
+    list_form_asks_default,
+    update_form_ask_default,
+    stop_asking_form_default,
+    list_form_requirements_default,
+    exempt_from_form_default,
+    remove_form_exemption_default,
+    create_form_link_default,
+    list_form_links_default,
+    revoke_form_link_default,
+    list_form_submissions_default,
+    get_form_submission_default,
+    review_form_submission_default,
+    delete_form_submission_files_default,
     // users
     get_me_default,
     get_user_default,
@@ -4293,6 +5387,7 @@ var index_default = {
     event_changed_default,
     ticket_changed_default,
     attendee_changed_default,
+    form_submitted_default,
     object_changed_default,
     channel_event_changed_default,
     channel_changed_default
