@@ -155,7 +155,8 @@ test("creates a channel from the named fields, other fields merged under them", 
   expect(calls[0].method).toBe("POST");
   expect(path(calls[0].url)).toBe("/v1/company/sales-channels");
   expect(JSON.parse(calls[0].body!)).toEqual({
-    channel: { tags: ["eb"], name: "Eventbrite", type: "api", description: "Mirror to EB", isPublic: false },
+    // The API answers 500 to a channel without filters.
+    channel: { filters: {}, tags: ["eb"], name: "Eventbrite", type: "api", description: "Mirror to EB", isPublic: false },
   });
 });
 

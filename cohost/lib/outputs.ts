@@ -438,12 +438,58 @@ export const ATTENDEE_SAMPLE = {
 
 // ---- trigger payloads -----------------------------------------------------------------------
 
+/** One answer to a form, as `GET /forms/submissions/{id}` returns it. */
+export const FORM_RESPONSE_OUTPUT: OutputField[] = [
+  s("id", "Response ID"),
+  s("formId", "Form ID"),
+  s("formName", "Form name"),
+  n("version", "Form version answered"),
+  s("subject", "Who or what it is about (a prefixed ID)"),
+  s("subjectName", "Name of who or what it is about"),
+  s("orderNumber", "Order number"),
+  s("status", "Status (submitted, accepted, changes_requested, …)"),
+  s("createdAt", "Submitted (UTC)"),
+  s("reviewedAt", "Reviewed (UTC)"),
+  s("reviewedBy", "Reviewed by"),
+  s("reviewNote", "Review note"),
+  s("replacedBy", "Newer response that replaced it"),
+  o("answers", "Answers, by question key"),
+  o("form", "The form's questions"),
+  o("documents", "Documents shown"),
+  a("files", "Uploaded files"),
+  o("signing", "Signature details (null when not signed)"),
+  s("signing.signedAt", "Signed (UTC)"),
+  o("certificate", "Signature certificate (null when not signed)"),
+];
+
+export const FORM_RESPONSE_SAMPLE = {
+  id: "SampleResponse01",
+  formId: "SampleForm01",
+  formName: "Activity Waiver",
+  version: 1,
+  subject: `att_${ID.attendee}`,
+  subjectName: "Sam Sample",
+  orderNumber: "100123",
+  status: "submitted",
+  createdAt: "2026-11-01T20:34:09.000Z",
+  reviewedAt: null,
+  reviewedBy: null,
+  reviewNote: null,
+  replacedBy: null,
+  answers: { emergency_contact: "Alex Sample", agree: true },
+  form: {},
+  documents: {},
+  files: [],
+  signing: { signedAt: "2026-11-01T20:34:09.000Z" },
+  certificate: null,
+};
+
 /** The envelope every trigger shares; `data` is declared per trigger. */
 function payloadOutput(dataLabel: string, dataFields: readonly OutputField[], extraMeta: OutputField[] = []): OutputField[] {
   return [
     s("urn", "URN of the object that changed"),
     s("action", "Action (e.g. order.placed, event.updated)"),
-    s("type", "Type (event, offering, order, attendee)"),
+    s("type", "Type (event, offering, order, attendee, form)"),
     s("id", "Object ID"),
     s("timestamp", "When it happened (UTC)"),
     o("data", `${dataLabel} (null once deleted)`),
@@ -515,6 +561,15 @@ export const ATTENDEE_CHANGED_SAMPLE = payloadSample(
   `/events/${ID.event}/attendees/${ID.attendee}`,
   ATTENDEE_SAMPLE,
   [],
+);
+
+export const FORM_RESPONSE_CHANGED_OUTPUT: OutputField[] = payloadOutput("Form response", FORM_RESPONSE_OUTPUT);
+export const FORM_RESPONSE_CHANGED_SAMPLE = payloadSample(
+  "form.submitted",
+  `/formSubmissions/${FORM_RESPONSE_SAMPLE.id}`,
+  FORM_RESPONSE_SAMPLE,
+  [],
+  { eventId: null },
 );
 
 // ---- sales channel --------------------------------------------------------------------------

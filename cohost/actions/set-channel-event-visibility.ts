@@ -24,7 +24,7 @@ const setChannelEventVisibility: ActionDefinition<Input> = {
   idempotent: true,
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "visibility",
       label: "Visibility",

@@ -22,7 +22,7 @@ const removeChannelEvent: ActionDefinition<Input> = {
   idempotent: false,
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
   ],
   output: [
     { key: "removed", type: "boolean", label: "Removed" },

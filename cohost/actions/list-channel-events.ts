@@ -1,12 +1,14 @@
 import type { ActionDefinition } from "@w6w/types";
 import { channelIdParam, channelPath, resolveChannelFields } from "../lib/channels.ts";
 import { CohostClient } from "../lib/client.ts";
+import { csv, filterQuery, type OtherFiltersInput, otherFiltersParam } from "../lib/filters.ts";
 import { CHANNEL_LISTED_EVENT_OUTPUT } from "../lib/outputs.ts";
+import { EVENT_STATUS_OPTIONS } from "../lib/params.ts";
 import type { OutputField } from "../lib/w6w-triggers.ts";
 
-interface Input {
+interface Input extends OtherFiltersInput {
   channelId: string;
-  status?: string;
+  status?: string | string[];
   activeAt?: string;
   orderBy?: string;
   order?: string;
@@ -33,7 +35,14 @@ const listChannelEvents: ActionDefinition<Input> = {
   description: "List the events listed on one of your sales channels.",
   params: [
     channelIdParam({ required: true }),
-    { key: "status", label: "Event status", type: "string", hint: "Optional, comma-separated, e.g. live,ended." },
+    {
+      key: "status",
+      label: "Event status",
+      type: "multiselect",
+      config: { valueFormat: "csv" },
+      options: EVENT_STATUS_OPTIONS,
+      hint: "Leave empty for every status.",
+    },
     {
       key: "activeAt",
       label: "Runs on date",
@@ -44,6 +53,8 @@ const listChannelEvents: ActionDefinition<Input> = {
       key: "orderBy",
       label: "Order by",
       type: "select",
+      row: "sort",
+      advanced: true,
       options: [
         { value: "start", label: "Start date" },
         { value: "priority", label: "Listing priority" },
@@ -53,13 +64,16 @@ const listChannelEvents: ActionDefinition<Input> = {
       key: "order",
       label: "Order",
       type: "select",
+      row: "sort",
+      advanced: true,
       options: [
         { value: "asc", label: "Ascending" },
         { value: "desc", label: "Descending" },
       ],
     },
-    { key: "limit", label: "Page size", type: "number", default: 20, hint: "1 to 100." },
-    { key: "offset", label: "Offset", type: "number", default: 0 },
+    { key: "limit", label: "Page size", type: "number", row: "page", default: 20, hint: "1 to 100." },
+    { key: "offset", label: "Offset", type: "number", row: "page", default: 0 },
+    otherFiltersParam,
   ],
   output: OUTPUT,
 
@@ -70,14 +84,14 @@ const listChannelEvents: ActionDefinition<Input> = {
     const page = await new CohostClient(ctx).request<{ items: unknown[]; total: number }>(
       channelPath(input.channelId, "events"),
       {
-        query: {
-          status: input.status?.replace(/\s+/g, ""),
+        query: filterQuery(input.filters, {
+          status: csv(input.status),
           activeAt: input.activeAt?.trim(),
           orderBy: input.orderBy,
           order: input.order,
           limit: input.limit,
           offset: input.offset,
-        },
+        }),
       },
     );
     return { results: page.items ?? [], total: page.total ?? 0 };

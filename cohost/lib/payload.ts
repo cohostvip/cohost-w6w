@@ -10,7 +10,7 @@ import { pingOf } from "./notification.ts";
  * {
  *   "urn": "urn:1:co_1:cohost-falcon:/orders/ord_1", // the object that changed
  *   "action": "order.placed",                         // the Cohost event: <type>.<what happened>
- *   "type": "order",                                  // event | offering | order | attendee
+ *   "type": "order",                                  // event | offering | order | attendee | form
  *   "id": "ord_1",                                    // the object's own id
  *   "timestamp": "2026-11-01T20:34:10.000Z",          // when it happened (UTC)
  *   "data": { ... },                                  // the object itself; null once deleted
@@ -79,6 +79,9 @@ async function fetchObject(
       const order = details && typeof details === "object" && "order" in details ? details.order : details;
       return { data: order ?? null, transactions: details?.transactions ?? [] };
     }
+    // A response with its answers, which the webhook never carries.
+    case "form":
+      return { data: await client.request(`/forms/submissions/${enc(id)}`) };
     default:
       return { data: null };
   }

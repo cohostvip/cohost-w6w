@@ -74,12 +74,14 @@ export const DEFAULT_PRICING_PARAMS = [
     key: "pricingFormulaId",
     label: "Default price formula ID",
     type: "string" as const,
+    advanced: true,
     hint: "Optional. Prices your own events' listings on the channel that set no formula or markup of their own. Replaces the default markup.",
   },
   {
     key: "pricingMarkupPercent",
     label: "Default markup %",
     type: "number" as const,
+    advanced: true,
     hint: "Optional. Used when no default price formula is given; 0 means no default.",
   },
 ];

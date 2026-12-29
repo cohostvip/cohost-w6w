@@ -78,7 +78,7 @@ const CHANNEL_ACTIONS = [
 
 const channelParamOf = (params: Param[] | undefined) => params?.find((p) => p.key === "channelId");
 
-test.each(CHANNEL_ACTIONS)("%s picks its channel from your sales channels", (key) => {
+test.each(CHANNEL_ACTIONS)("%s picks its channel from your sales channels", async (key) => {
   const action = app.actions.find((a) => a.key === key);
   expect(action, key).toBeDefined();
   const param = channelParamOf(action!.params);
@@ -88,7 +88,10 @@ test.each(CHANNEL_ACTIONS)("%s picks its channel from your sales channels", (key
     options: { source: "resolveFields" },
     config: { allowCustom: true },
   });
-  expect(action!.resolveFields).toBe(resolveChannelFields);
+  const { ctx, calls } = mockCtx([{ body: { status: "ok", data: [{ id: "ch_1", name: "Box Office" }] } }]);
+  const out = await action!.resolveFields!({ reason: "init", form: {}, fields: ["channelId"], unresolved: [] }, ctx);
+  expect(new URL(calls[0].url).pathname).toBe("/v1/company/sales-channels");
+  expect(out.fields.channelId.options).toMatchObject([{ value: "ch_1", label: "Box Office" }]);
 });
 
 test("Channel Event Changed declares the same optional Channel picker", () => {

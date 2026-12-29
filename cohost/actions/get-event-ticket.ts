@@ -18,8 +18,8 @@ const getEventTicket: ActionDefinition<Input> = {
   title: "Get Event Ticket",
   description: "Fetch one ticket type on a Cohost event by id or URN.",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
-    { key: "ticket", label: "Ticket (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
+    { key: "ticket", label: "Ticket", type: "string", required: true },
   ],
   output: ticketOutput,
 

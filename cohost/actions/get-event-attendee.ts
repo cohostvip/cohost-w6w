@@ -18,7 +18,7 @@ const getEventAttendee: ActionDefinition<Input> = {
   title: "Get Event Attendee",
   description: "Fetch one attendee on a Cohost event by id or URN.",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     { key: "attendee", label: "Attendee (ID or URN)", type: "string", required: true },
   ],
   output: ATTENDEE_OUTPUT,

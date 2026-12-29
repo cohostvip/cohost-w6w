@@ -111,6 +111,8 @@ export class CohostClient {
     if (res.status === 204) return undefined as T;
     const text = await res.text();
     if (text === "") return undefined as T;
+    // A file answer (a CSV export) is not JSON: hand its text over as is.
+    if (/^text\/(csv|plain)/.test(res.headers.get("content-type") ?? "")) return text as T;
     return unwrapEnvelope(JSON.parse(text)) as T;
   }
 }

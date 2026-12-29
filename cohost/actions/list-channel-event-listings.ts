@@ -1,11 +1,12 @@
 import type { ActionDefinition } from "@w6w/types";
 import { channelIdParam, channelPath, resolveChannelFields } from "../lib/channels.ts";
 import { CohostClient } from "../lib/client.ts";
+import { filterQuery, type OtherFiltersInput, otherFiltersParam } from "../lib/filters.ts";
 import { CHANNEL_LISTING_OUTPUT } from "../lib/outputs.ts";
 import { resourceId } from "../lib/resource-id.ts";
 import type { OutputField } from "../lib/w6w-triggers.ts";
 
-interface Input {
+interface Input extends OtherFiltersInput {
   channelId: string;
   event: string;
 }
@@ -25,7 +26,8 @@ const listChannelEventListings: ActionDefinition<Input> = {
   description: "List an event's listings on one of your sales channels, with the properties your channel keeps on each.",
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
+    otherFiltersParam,
   ],
   output: OUTPUT,
 
@@ -36,6 +38,7 @@ const listChannelEventListings: ActionDefinition<Input> = {
     ctx.log("info", "listing channel event listings", { channelId: input.channelId, eventId });
     const results = await new CohostClient(ctx).request<unknown[]>(
       channelPath(input.channelId, "events", eventId, "listings"),
+      { query: filterQuery(input.filters, {}) },
     );
     return { results };
   },

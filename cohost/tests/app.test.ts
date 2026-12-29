@@ -1,7 +1,6 @@
 /**
  * App-manifest invariants. These guard the property that matters most about the
- * action set: it is a faithful, non-colliding mirror of the backend-ops endpoints
- * the Cohost Node SDK publishes (catalogued in `.claude/docs/SDK_ENDPOINTS.md`) —
+ * action set: it is a faithful, non-colliding mirror of Cohost's backend-ops endpoints —
  * the cart-session/checkout endpoints are deliberately excluded, see `index.ts`.
  */
 import { expect, test } from "vitest";
@@ -12,18 +11,9 @@ test("action keys are unique", () => {
   expect(new Set(keys).size).toBe(keys.length);
 });
 
-test("one action per backend-ops SDK endpoint", () => {
-  // The `format` actions are local conversions and the `urn` actions read private
-  // endpoints — neither is an SDK endpoint. 49 = the 28 catalogued endpoints plus 21 public
-  // ones not yet wrapped by the Node SDK: `get-event-attendee`
-  // (`GET /events/{id}/attendees/{attendeeId}`), `upsert-order` (`POST /orders`), and the 13
-  // sales-channel actions (`resource: channel`) — channel CRUD and its events, listings and
-  // properties under `/company/sales-channels`, plus the channel views `get-channel-event`
-  // (`GET /events/{id}` + `/tickets`) and `list-channel-event-tickets` (`GET /events/{id}/tickets`),
-  // both with `x-cohost-channel-id`, plus `get-channel-event-snapshot` (channel view + owner reads + RMS lookups); and the 6 price-formula actions (`resource: price-formula`) —
-  // formula CRUD under `/company/price-formulas`, plus `assign-price-formula` (the event's channel
-  // customization, `GET`+`PUT /events/{id}/channels/{channelId}/customization`).
-  expect(app.actions.filter((a) => a.resource !== "format" && a.resource !== "urn")).toHaveLength(49);
+test("the action set is the size the README says", () => {
+  // The `format` actions are local conversions; the `urn` ones have their own README section.
+  expect(app.actions.filter((a) => a.resource !== "format" && a.resource !== "urn")).toHaveLength(223);
 });
 
 test("every fetch action takes a friendly flag, off by default", () => {
@@ -61,6 +51,15 @@ test("every required select has a default", () => {
   }
 });
 
+test("an optional select without a default shows an empty choice first", () => {
+  for (const action of app.actions) {
+    for (const p of action.params ?? []) {
+      if (p.type !== "select" || p.required || p.default !== undefined || !Array.isArray(p.options)) continue;
+      expect(p.options[0], `${action.key}.${p.key}`).toEqual({ value: "", label: "Not set" });
+    }
+  }
+});
+
 test("required params come before optional ones in every form", () => {
   for (const action of app.actions) {
     const flags = (action.params ?? []).map((p) => p.required === true);
@@ -87,6 +86,11 @@ test("actions that create or send are not marked idempotent", () => {
     "create-coupon",
     "create-organizer",
     "send-order-confirmation",
+    "refund-order",
+    "approve-refund-request",
+    "bump-ticket-price",
+    "send-form",
+    "api-request",
   ];
   for (const key of unsafe) {
     const action = app.actions.find((a) => a.key === key);

@@ -4,10 +4,9 @@ A [w6w](https://github.com/w6w-io/w6w-core) App for [Cohost](https://cohost.vip)
 exposes Cohost order **events** as triggers and Cohost's **backend-ops** API as
 **actions**, so workflows can both react to and drive Cohost on the w6w runtime.
 
-The action set mirrors the backend-ops slice of the endpoints published by the
-[`@cohostvip/cohost-node`](https://www.npmjs.com/package/@cohostvip/cohost-node) SDK —
-28 endpoints across events, tickets, orders, coupons, organizers and users. When a
-backend-ops endpoint is added to that SDK, add an action here.
+The action set covers Cohost's backend-ops API: events, tickets, orders, refunds, attendees, forms and
+their responses, waitlists, contacts, fees and pricing, sales channels, reports, webhooks and more.
+`api-request` reaches any endpoint without an action of its own.
 
 Cart-session/checkout endpoints (`start-cart-session`, `update-cart-item`,
 `apply-cart-coupon`, `process-cart-payment`, `place-cart-order`, etc.) are
@@ -28,7 +27,7 @@ It replaces the two legacy runtime-server workflows:
 cohost/
 ├── index.ts                              # AppDefinition: { actions, triggers, auth }
 ├── auth/api-token.ts                     # Cohost API token (bearer); sign + test
-├── actions/                              # one file per endpoint, one action per endpoint (+ friendly-*)
+├── actions/                              # one action per endpoint; plain ones are tables, one file per domain
 ├── triggers/
 │   ├── order-placed.ts                   # fires on `order.placed`
 │   ├── order-changed.ts                  # fires on `order.changed`
@@ -36,16 +35,21 @@ cohost/
 │   ├── event-changed.ts                  # fires on `event.*`
 │   ├── ticket-changed.ts                 # fires on `offering.*`
 │   ├── attendee-changed.ts               # fires on `attendee.*` (one per attendee an order creates)
+│   ├── form-response-changed.ts          # fires on `form.*`
 │   ├── object-changed.ts                 # general: any picked type × action
 │   ├── channel-event-changed.ts          # fires on `channelEvent.*` (one per channel listing)
 │   └── channel-changed.ts                # one trigger for a channel: `event.change` (`channelEvent.*`) + `ticket.change` (`offering.*`, listed events only)
 └── lib/
     ├── client.ts            # thin ctx.fetch wrapper over api.cohost.vip
+    ├── endpoint.ts          # an action declared as data: method, path, params, output
+    ├── filters.ts           # list filters + Other Filters, dates, JSON params
+    ├── target.ts            # URN → the prefixed id forms and waitlists attach to
     ├── params.ts            # shared param / output fragments (pagination, resources)
     ├── outputs.ts           # trigger payload shapes: declared output + sample
     ├── types.ts             # minimal structural types for the resources
     ├── notification.ts      # the webhook ping; shared subscribe/unsubscribe
     ├── payload.ts           # ping → the one trigger payload {urn, action, type, id, timestamp, data, meta}
+    ├── pickers.ts           # Event, Ticket + Form dropdowns, added to every action that has them
     ├── friendly.ts          # amounts + UTC timestamps → display-ready fields
     ├── friendly-output.ts   # the `friendly` flag on every fetch action
     └── w6w-triggers.ts      # forward-compat shim: trigger types not yet in @w6w/types
@@ -66,6 +70,8 @@ cohost/
   (created only by default). A placed order creates one attendee per admission, so a
   3-ticket order runs the workflow three times — once per guest. `data.orderId` leads
   to `get-order`.
+- **Form Response Changed** — fires on `form.submitted` / `accepted` / `changes_requested`
+  (submitted only by default). `data` is the response with its answers.
 - **Object Changed** — the general trigger. Pick the types (event, ticket/offering,
   order, attendee) and actions (created, updated, deleted by default; also published,
   placed, refunded, checked in); it subscribes to every combination Cohost emits.
@@ -111,7 +117,7 @@ same place whichever trigger started the run:
 {
   "urn": "urn:1:co_1:cohost-falcon:/orders/ord_1", // the object that changed
   "action": "order.placed",                         // <type>.<what happened>: event.updated, offering.deleted, …
-  "type": "order",                                  // event | offering | order | attendee
+  "type": "order",                                  // event | offering | order | attendee | form
   "id": "ord_1",                                    // the object's own id
   "timestamp": "2026-11-01T20:34:10.000Z",
   "data": { "...": "the object" },                  // null once deleted
@@ -150,6 +156,27 @@ trigger's declared envelope identical.
 
 ## Actions
 
+### Lists: filters, dates and paging
+
+- **Event** is a dropdown of your events in every form that has one: the next event first, then past
+  ones, up to 1,000. **Ticket** appears once an event is chosen and lists that event's tickets. Both
+  also take a typed ID, a URN or an expression. In a channel's forms, Event lists the events on the
+  chosen channel. A ticket without its event is refused.
+- **Form** is a dropdown of your forms, newest first, up to 500; it also takes a typed ID.
+- `list-events` **Has Form** (`formId`) keeps the events a form is attached to, directly or on one of their
+  tickets. `list-form-events` starts from the form instead. Both need permission to read forms.
+- Forms show the most used fields; the rest are under **Additional parameters**.
+- Each list action names the filters its endpoint supports. **Other Filters** (advanced) takes a
+  JSON object of any others, sent as is: `{"name": "value"}`. A field filled in above wins.
+- Date ranges and paging each sit on one row. A date without a zone is UTC.
+  A date field also takes a step's whole date object, such as the Now step's output.
+- `list-events` **Starts After** / **Starts Before** (`startFrom` / `startTo`) are the exception: without a
+  zone they are read in each event's own timezone. After includes the time given; Before does not.
+- `list-orders` **Minimum Total** / **Maximum Total** take `500` ($500.00) or `USD,50000` (cents), the way
+  the API writes money. Naming a currency keeps only orders in it.
+- `list-orders` sends its dates as `createdFrom` / `createdTo`. Up to 0.15.0 it sent names the API
+  ignores, so the dates had no effect.
+
 ### Events (`resource: event`)
 
 | Key | Endpoint |
@@ -162,6 +189,17 @@ trigger's declared envelope identical.
 | `get-event-blocks` | `GET /events/{id}/blocks` |
 | `list-event-attendees` | `GET /events/{id}/attendees` |
 | `get-event-attendee` | `GET /events/{id}/attendees/{attendeeId}` |
+| `delete-event` | `DELETE /events/{event}` |
+| `clone-event` | `POST /events/{event}/clone` |
+| `set-event-location` | `POST /events/{event}/set-location` |
+| `get-event-stats` | `GET /events/{event}/stats` |
+| `get-event-trends` | `GET /events/{event}/analytics/trends` |
+| `search-attendees` | `GET /orders/attendees` |
+| `upsert-event-attendees` | `POST /events/{event}/attendees` |
+| `delete-event-attendee` | `DELETE /events/{event}/attendees/{attendee}` |
+| `delete-event-attendees` | `DELETE /events/{event}/attendees` |
+| `invite-event-attendee` | `POST /events/{event}/attendees/{attendee}/invite` |
+| `export-event-barcodes` | `GET /events/{event}/barcodes` |
 
 ### Tickets (`resource: ticket`)
 
@@ -172,6 +210,7 @@ trigger's declared envelope identical.
 | `create-event-tickets` | `POST /events/{id}/tickets` |
 | `update-event-ticket` | `PATCH /events/{id}/tickets/{ticketId}` |
 | `delete-event-ticket` | `DELETE /events/{id}/tickets/{ticketId}` |
+| `reorder-event-tickets` | `PATCH /events/{event}/tickets/reorder` |
 
 ### Orders (`resource: order`)
 
@@ -182,6 +221,15 @@ trigger's declared envelope identical.
 | `list-order-attendees` | `GET /orders/{id}/attendees` |
 | `send-order-confirmation` | `POST /orders/{id}/send-confirmation` |
 | `upsert-order` | `POST /orders` |
+| `update-order` | `PATCH /orders/{order}` |
+| `list-order-audit` | `GET /orders/{order}/audit` |
+| `add-order-note` | `POST /orders/{order}/actions` |
+| `refund-order` | `POST /orders/{order}/actions` (`issue_refund`) |
+| `void-order` | `POST /orders/{order}/actions` (`void`) |
+| `change-order-tickets` | `POST /orders/{order}/actions` (`change_tickets`) |
+| `add-order-comp` | `POST /orders/{order}/actions` (`add_comp`) |
+| `move-order-to-event` | `POST /orders/{order}/actions` (`transfer_event`) |
+| `transfer-order-tickets` | `POST /orders/{order}/actions` (`transfer`) |
 
 **Upsert Order** (`upsert-order`) inserts or updates an order by `order.urn`. Its one
 param, **Order Data**, is the request body as is — `{ order, source?, attendees?, context? }`,
@@ -234,6 +282,12 @@ far, so on the trigger the picker reports its options unavailable and you type t
 | `get-channel-event` | `GET /events/{id}` + `GET /events/{id}/tickets`, with `x-cohost-channel-id` |
 | `list-channel-event-tickets` | `GET /events/{id}/tickets`, with `x-cohost-channel-id` |
 | `set-channel-listing-properties` | `PATCH /company/sales-channels/{id}/events/{eventId}/listings/{listingId}/properties` |
+| `list-channel-stats` | `GET /company/sales-channels/stats` |
+| `get-channel-overview` | `GET /company/sales-channels/{channelId}/overview` |
+| `list-channel-organizers` | `GET /company/sales-channels/{channelId}/organizers` |
+| `update-channel-organizer` | `PATCH /company/sales-channels/{channelId}/organizers/{organizer}` |
+| `remove-channel-organizer` | `DELETE /company/sales-channels/{channelId}/organizers/{organizer}` |
+| `set-channel-listing-meta` | `PUT /company/sales-channels/{channelId}/events/{event}/listing/meta` |
 
 The channel actions manage the sales channels your company owns. Creating, updating or
 deleting a channel needs an admin, editor or owner role in the company.
@@ -337,6 +391,279 @@ A ticket's channel price follows this order of precedence:
 
 Both user-profile reads select the channel with an `x-cohost-channel-id` header, and
 `list-users` paginates with `limit`/`offset` rather than `page`/`size`.
+
+### Forms (`resource: form`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-forms` | `GET /forms` |
+| `get-form` | `GET /forms/{form}` |
+| `create-form` | `POST /forms` |
+| `update-form` | `PATCH /forms/{form}` |
+| `get-form-draft` | `GET /forms/{form}/draft` |
+| `update-form-draft` | `PUT /forms/{form}/draft` |
+| `publish-form` | `POST /forms/{form}/publish` |
+| `get-form-version` | `GET /forms/{form}/versions/{version}` |
+| `attach-form` | `POST /forms/{form}/attachments` |
+| `list-form-attachments` | `GET /forms/attachments` |
+| `list-form-events` | `GET /events?formId=` |
+| `update-form-attachment` | `PATCH /forms/attachments/{attachment}` |
+| `delete-form-attachment` | `DELETE /forms/attachments/{attachment}` |
+| `ask-for-form` | `POST /forms/{form}/ask` |
+| `send-form` | `POST /forms/{form}/send` |
+| `create-form-link` | `POST /forms/links` |
+| `list-form-links` | `GET /forms/links` |
+| `delete-form-link` | `DELETE /forms/links/{link}` |
+| `list-form-requirements` | `GET /forms/requirements` |
+| `exempt-from-form` | `PUT /forms/{form}/exemptions` |
+| `delete-form-exemption` | `DELETE /forms/{form}/exemptions/{exemption}` |
+
+A form starts as a draft; `publish-form` makes it answerable. `attach-form` asks for it on an event, ticket, order or person (`evt_…`, `off_…`, `ord_…`, `att_…`, `usr_…`, or a URN). `send-form` asks one person or order and returns their private link. Cohost emails nobody: send `link.url` yourself.
+
+### Form responses (`resource: form-response`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-form-responses` | `GET /forms/submissions` |
+| `get-form-response` | `GET /forms/submissions/{response}` |
+| `review-form-response` | `POST /forms/submissions/{response}/review` |
+| `delete-form-response-files` | `DELETE /forms/submissions/{response}/files` |
+| `get-form-response-file` | `GET /forms/submissions/{response}/files/{file}` |
+
+`get-form-response-file` returns a file as base64, up to 10 MB.
+
+### Waitlists (`resource: waitlist`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-waitlists` | `GET /waitlists` |
+| `create-waitlist` | `POST /waitlists` |
+| `update-waitlist` | `PATCH /waitlists/{waitlist}` |
+| `list-waitlist-entries` | `GET /waitlists/{waitlist}/entries` |
+| `add-waitlist-entry` | `POST /waitlists/{waitlist}/entries` |
+| `update-waitlist-entry` | `PATCH /waitlists/{waitlist}/entries/{entry}` |
+| `delete-waitlist-entry` | `DELETE /waitlists/{waitlist}/entries/{entry}` |
+
+### Contacts (`resource: contact`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-contacts` | `GET /company/contacts` |
+| `get-contact` | `GET /company/contacts/{contact}` |
+| `create-contact` | `POST /company/contacts` |
+| `update-contact` | `PATCH /company/contacts/{contact}` |
+| `delete-contact` | `DELETE /company/contacts/{contact}` |
+| `list-contact-orders` | `GET /company/contacts/{contact}/orders` |
+| `import-contacts` | `POST /company/contacts/import` |
+
+Deleting a contact archives it; set its status back to `active` to restore it.
+
+### Transactions (`resource: transaction`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-order-transactions` | `GET /orders/{order}/transactions` |
+| `list-transactions` | `GET /transactions` |
+
+### Refund requests (`resource: refund-request`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-refund-requests` | `GET /orders/{order}/refund-requests` |
+| `get-refund-request` | `GET /orders/{order}/refund-requests/{request}` |
+| `create-refund-request` | `POST /orders/{order}/refund-requests` |
+| `update-refund-request` | `PATCH /orders/{order}/refund-requests/{request}` |
+| `approve-refund-request` | `POST /orders/{order}/refund-requests/{request}/approve` |
+| `reject-refund-request` | `POST /orders/{order}/refund-requests/{request}/reject` |
+| `record-offline-refund` | `POST /orders/{order}/refund-requests/{request}/record-offline` |
+| `add-refund-request-note` | `POST /orders/{order}/refund-requests/{request}/notes` |
+
+`refundAmount` is in cents. `approve-refund-request` returns the money; `record-offline-refund` only records one paid elsewhere.
+
+### Balances (`resource: balance`)
+
+| Key | Endpoint |
+| --- | --- |
+| `get-order-balance` | `GET /orders/{order}/balance` |
+| `bill-order-balance` | `POST /orders/{order}/balance` |
+| `cancel-order-balance` | `DELETE /orders/{order}/balance` |
+| `list-event-fee-gaps` | `GET /events/{event}/fee-gaps` |
+| `bill-event-fee-gaps` | `POST /events/{event}/fee-gaps/bill` |
+
+Charge a placed order for something added later. Cohost emails nobody: send the checkout yourself.
+
+### Group purchases (`resource: purchase-group`)
+
+| Key | Endpoint |
+| --- | --- |
+| `search-purchase-groups` | `GET /orders/purchase-groups` |
+| `list-event-purchase-groups` | `GET /events/{event}/purchase-groups` |
+| `get-purchase-group` | `GET /events/{event}/purchase-groups/{group}` |
+| `update-purchase-group` | `PATCH /events/{event}/purchase-groups/{group}` |
+| `delete-purchase-group` | `DELETE /events/{event}/purchase-groups/{group}` |
+| `merge-purchase-groups` | `POST /events/{event}/purchase-groups/{group}/merge` |
+| `split-purchase-group` | `POST /events/{event}/purchase-groups/{group}/split` |
+| `move-order-to-purchase-group` | `POST /events/{event}/purchase-groups/{group}/orders/{order}/move` |
+
+### Event series (`resource: event-instance`)
+
+| Key | Endpoint |
+| --- | --- |
+| `create-event-series` | `POST /events/series` |
+| `list-event-instances` | `GET /events/{event}/instances` |
+| `get-event-instance` | `GET /events/{event}/instances/{instance}` |
+| `create-event-instance` | `POST /events/{event}/instances` |
+| `create-event-instances` | `POST /events/{event}/instances/bulk` |
+| `update-event-instance` | `PATCH /events/{event}/instances/{instance}` |
+| `revert-event-instance` | `POST /events/{event}/instances/{instance}/revert` |
+| `delete-event-instance` | `DELETE /events/{event}/instances/{instance}` |
+
+### Tables (`resource: table`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-event-tables` | `GET /events/{event}/tables` |
+| `get-event-table` | `GET /events/{event}/tables/{table}` |
+| `create-event-table` | `POST /events/{event}/tables` |
+| `update-event-table` | `PATCH /events/{event}/tables/{table}` |
+| `delete-event-table` | `DELETE /events/{event}/tables/{table}` |
+
+`update-event-table` reads the table first, because Cohost replaces the whole record.
+
+### Fees and taxes (`resource: fee`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-event-fees` | `GET /events/{event}/cost-components` |
+| `get-event-fee` | `GET /events/{event}/cost-components/{costComponent}` |
+| `create-event-fee` | `POST /events/{event}/cost-components` |
+| `attach-event-fee` | `POST /events/{event}/cost-components/{costComponent}/attach` |
+| `update-event-fee` | `PATCH /events/{event}/cost-components/{costComponent}` |
+| `delete-event-fee` | `DELETE /events/{event}/cost-components/{costComponent}` |
+| `list-fees` | `GET /cost-components` |
+| `get-fee` | `GET /cost-components/{costComponent}` |
+| `create-fee` | `POST /cost-components` |
+| `update-fee` | `PATCH /cost-components/{costComponent}` |
+| `delete-fee` | `DELETE /cost-components/{costComponent}` |
+| `get-effective-fees` | `GET /pricing/adjustments/effective-fees` |
+
+### Ticket pricing (`resource: ticket-pricing`)
+
+| Key | Endpoint |
+| --- | --- |
+| `get-ticket-current-price` | `GET /events/{event}/tickets/{ticket}/current-price` |
+| `get-ticket-pricing` | `GET /events/{event}/tickets/{ticket}/pricing` |
+| `set-ticket-pricing` | `POST /events/{event}/tickets/{ticket}/pricing` |
+| `delete-ticket-pricing` | `DELETE /events/{event}/tickets/{ticket}/pricing` |
+| `bump-ticket-price` | `POST /events/{event}/tickets/{ticket}/bump` |
+| `list-ticket-price-changes` | `GET /events/{event}/tickets/{ticket}/pricing-audit` |
+
+### Price adjustments (`resource: price-adjustment`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-price-adjustments` | `GET /pricing/adjustments` |
+| `get-price-adjustment` | `GET /pricing/adjustments/{adjustment}` |
+| `create-price-adjustment` | `POST /pricing/adjustments` |
+| `update-price-adjustment` | `PATCH /pricing/adjustments/{adjustment}` |
+| `delete-price-adjustment` | `DELETE /pricing/adjustments/{adjustment}` |
+
+### Event channels (`resource: event-channel`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-event-channels` | `GET /events/{event}/channels` |
+| `list-event-listings` | `GET /events/{event}/channels/listings` |
+| `add-event-to-channel` | `PUT /events/{event}/channels/{channel}` |
+| `remove-event-from-channel` | `DELETE /events/{event}/channels/{channel}` |
+| `get-event-channel-settings` | `GET /events/{event}/channels/{channel}/customization` |
+| `update-event-channel-settings` | `PUT /events/{event}/channels/{channel}/customization` |
+| `create-event-listing` | `POST /events/{event}/channels/{channel}/listings` |
+| `delete-event-listing` | `DELETE /events/{event}/channels/{channel}/listings/{listingId}` |
+
+An event of yours on any channel. The *Set …* actions replace what is stored, so read it first.
+
+### Channel applications (`resource: channel-application`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-event-applications` | `GET /events/{event}/channel-applications` |
+| `withdraw-event-application` | `DELETE /events/{event}/channel-applications/{application}` |
+| `list-channel-applications` | `GET /company/sales-channels/{channelId}/applications` |
+| `get-channel-application` | `GET /company/sales-channels/{channelId}/applications/{application}` |
+| `apply-to-channel` | `POST /company/sales-channels/{channel}/applications` |
+| `apply-events-to-channel` | `POST /company/sales-channels/{channel}/applications/bulk` |
+| `approve-channel-applications` | `POST /company/sales-channels/{channelId}/applications/approve` |
+| `review-channel-application` | `PATCH /company/sales-channels/{channelId}/applications/{application}` |
+| `delete-channel-application` | `DELETE /company/sales-channels/{channelId}/applications/{application}` |
+| `list-approval-passes` | `GET /company/sales-channels/{channelId}/approval-passes` |
+| `set-approval-pass` | `PUT /company/sales-channels/{channelId}/approval-passes/{company}` |
+
+### Selling on other channels (`resource: selling-channel`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-selling-channels` | `GET /company/selling-channels` |
+| `get-selling-channel` | `GET /company/selling-channels/{channel}` |
+| `set-channel-sell-all` | `PUT /company/selling-channels/{channel}/sell-all` |
+| `get-channel-fee-policies` | `GET /company/selling-channels/{channel}/fee-policies` |
+| `set-channel-fee-policies` | `PUT /company/selling-channels/{channel}/fee-policies` |
+| `get-channel-pricing` | `GET /company/selling-channels/{channel}/pricing` |
+| `set-channel-pricing` | `PUT /company/selling-channels/{channel}/pricing` |
+
+### Search (`resource: search`)
+
+| Key | Endpoint |
+| --- | --- |
+| `search` | `GET /search` |
+
+### Reports (`resource: report`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-reports` | `GET /reports` |
+| `get-report` | `GET /reports/{report}` |
+| `create-report` | `POST /reports` |
+| `update-report` | `PATCH /reports/{report}` |
+| `delete-report` | `DELETE /reports/{report}` |
+
+### Webhooks (`resource: webhook`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-webhooks` | `GET /webhooks` |
+| `get-webhook` | `GET /webhooks/{webhook}` |
+| `create-webhook` | `POST /webhooks` |
+| `update-webhook` | `PATCH /webhooks/{webhook}` |
+| `delete-webhook` | `DELETE /webhooks/{webhook}` |
+
+The signing secret is left out of every result, so it never lands in a run log. To start a workflow, use a trigger instead.
+
+### Files (`resource: asset`)
+
+| Key | Endpoint |
+| --- | --- |
+| `list-assets` | `GET /company/assets` |
+| `get-asset` | `GET /company/assets/{asset}` |
+| `upload-asset` | `POST /media/upload-url` |
+| `delete-asset` | `DELETE /company/assets/{asset}` |
+
+### Company (`resource: company`)
+
+| Key | Endpoint |
+| --- | --- |
+| `get-company` | `GET /company` |
+| `list-team` | `GET /company/team` |
+| `list-team-invites` | `GET /company/team/pending` |
+| `list-invoices` | `GET /company/invoices` |
+| `get-invoice` | `GET /company/invoices/{invoice}` |
+| `list-company-docs` | `GET /company/docs` |
+
+### Any other endpoint (`resource: api`)
+
+`api-request` calls any Cohost API path with a method, query and body, for an endpoint that has
+no action here. Only paths under the API are accepted, because the request carries the
+connection's token.
 
 ### URN mappings (`resource: urn`)
 

@@ -23,7 +23,7 @@ const createEventTickets: ActionDefinition<Input> = {
   description: "Create one or more ticket types on a Cohost event.",
   idempotent: false,
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "tickets",
       label: "Ticket(s)",

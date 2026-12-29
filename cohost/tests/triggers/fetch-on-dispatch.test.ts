@@ -7,6 +7,7 @@ import orderConfirmationRequested from "../../triggers/order-confirmation-reques
 import eventChanged from "../../triggers/event-changed.ts";
 import ticketChanged from "../../triggers/ticket-changed.ts";
 import attendeeChanged from "../../triggers/attendee-changed.ts";
+import formResponseChanged from "../../triggers/form-response-changed.ts";
 import objectChanged from "../../triggers/object-changed.ts";
 
 // w6w runs `handleIngest` inside the sender's request: Cohost waits on it before its delivery is
@@ -28,6 +29,7 @@ const FETCHING = [
   eventChanged,
   ticketChanged,
   attendeeChanged,
+  formResponseChanged,
   objectChanged,
 ];
 

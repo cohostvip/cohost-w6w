@@ -8,6 +8,7 @@ import eventChanged from "./triggers/event-changed.ts";
 import ticketChanged from "./triggers/ticket-changed.ts";
 import channelChanged from "./triggers/channel-changed.ts";
 import attendeeChanged from "./triggers/attendee-changed.ts";
+import formResponseChanged from "./triggers/form-response-changed.ts";
 import objectChanged from "./triggers/object-changed.ts";
 import channelEventChanged from "./triggers/channel-event-changed.ts";
 
@@ -83,22 +84,34 @@ import removeUrn from "./actions/remove-urn.ts";
 import syncObject from "./actions/sync-object.ts";
 import createUrn from "./actions/create-urn.ts";
 
+// Tables of plain endpoints (lib/endpoint.ts), one file per domain
+import channelOperations from "./actions/channel-operations.ts";
+import companyOperations from "./actions/company-operations.ts";
+import contacts from "./actions/contacts.ts";
+import eventOperations from "./actions/event-operations.ts";
+import forms from "./actions/forms.ts";
+import getFormResponseFile from "./actions/get-form-response-file.ts";
+import orderOperations from "./actions/order-operations.ts";
+import pricing from "./actions/pricing.ts";
+import waitlists from "./actions/waitlists.ts";
+import apiRequest from "./actions/api-request.ts";
+
 // Formatting (pure, no API call)
 import friendlyValue from "./actions/friendly-value.ts";
 import friendlyData from "./actions/friendly-data.ts";
 import { withFriendlyOutput } from "./lib/friendly-output.ts";
+import { withPickers } from "./lib/pickers.ts";
+import { withEmptyOption } from "./lib/params.ts";
 
 /**
  * The Cohost w6w app.
  *
  * Triggers are how workflows *start* (`order-placed`, `order-changed`,
  * `order-confirmation-requested`, `event-changed`, `ticket-changed`,
- * `attendee-changed` and the general `object-changed`); actions are how they read and write
- * Cohost. The action set mirrors the **backend-ops** slice of the public API
- * surface published by `@cohostvip/cohost-node` — events, tickets, orders,
- * coupons, organizers and users — catalogued in
- * `.claude/docs/SDK_ENDPOINTS.md`. Adding a backend-ops endpoint there means
- * adding an action here.
+ * `attendee-changed`, `form-response-changed` and the general `object-changed`); actions are how they read and write
+ * Cohost. The action set covers the **backend-ops** API: events, tickets, orders,
+ * coupons, organizers, forms, contacts and the rest. `api-request` reaches any
+ * endpoint without an action of its own.
  *
  * The cart-session/checkout endpoints (`start-cart-session`,
  * `update-cart-item`, `apply-cart-coupon`, `process-cart-payment`, etc.) are
@@ -197,6 +210,19 @@ export default {
     updatePriceFormula,
     deletePriceFormula,
     assignPriceFormula,
+    // the rest of each domain: refunds, balances, groups, fees, series, tables, …
+    ...eventOperations,
+    ...orderOperations,
+    ...pricing,
+    ...channelOperations,
+    // forms and their responses
+    ...forms,
+    getFormResponseFile,
+    // people
+    ...contacts,
+    ...waitlists,
+    // reports, webhooks, files, company, search
+    ...companyOperations,
     // users
     getMe,
     getUser,
@@ -211,10 +237,12 @@ export default {
     removeUrn,
     syncObject,
     createUrn,
+    // anything else
+    apiRequest,
     // formatting
     friendlyValue,
     friendlyData,
-  ].map(withFriendlyOutput),
+  ].map(withPickers).map(withFriendlyOutput).map(withEmptyOption),
   triggers: [
     orderPlaced,
     orderChanged,
@@ -222,6 +250,7 @@ export default {
     eventChanged,
     ticketChanged,
     attendeeChanged,
+    formResponseChanged,
     objectChanged,
     channelEventChanged,
     channelChanged,

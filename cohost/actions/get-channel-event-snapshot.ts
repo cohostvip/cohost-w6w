@@ -91,7 +91,7 @@ const getChannelEventSnapshot: ActionDefinition<SnapshotInput> = {
     "Read an event on a sales channel in one call: the channel's view, the owner's inventory and any URN mappings.",
   params: [
     { key: "channelId", label: "Channel ID", type: "string", required: true },
-    { key: "eventId", label: "Event ID", type: "string", required: true },
+    { key: "eventId", label: "Event", type: "string", required: true },
     companyIdParam,
     { key: "listingId", label: "Listing ID", type: "string", required: false },
     {

@@ -1,5 +1,6 @@
 import type { ActionDefinition } from "@w6w/types";
 import { CohostClient } from "../lib/client.ts";
+import { filterQuery, type OtherFiltersInput, otherFiltersParam } from "../lib/filters.ts";
 import {
   paginatedOutput,
   paginationParams,
@@ -7,7 +8,7 @@ import {
   type PaginationInput,
 } from "../lib/params.ts";
 
-interface Input extends PaginationInput {
+interface Input extends PaginationInput, OtherFiltersInput {
   /** Free-text query, forwarded as `?q=`. */
   q: string;
 }
@@ -45,6 +46,7 @@ const searchEvents: ActionDefinition<Input> = {
   params: [
     { key: "q", label: "Query", type: "string", required: true, hint: "Free-text search term." },
     ...paginationParams,
+    otherFiltersParam,
   ],
   output: paginatedOutput("Events"),
 
@@ -54,7 +56,7 @@ const searchEvents: ActionDefinition<Input> = {
     const limit = Math.min(size, MAX_SIZE);
     const client = new CohostClient(ctx);
     const res = await client.request<SearchResponse>("/search", {
-      query: { q: input.q, types: "event", limit, offset: (page - 1) * limit },
+      query: filterQuery(input.filters, { q: input.q, types: "event", limit, offset: (page - 1) * limit }),
     });
     return {
       results: res.results.map(({ entityId, id: _indexRowId, ...hit }) => ({ ...hit, id: entityId })),
