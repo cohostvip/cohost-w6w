@@ -1,5 +1,6 @@
 import type { ActionDefinition } from "@w6w/types";
 import { CohostClient } from "../lib/client.ts";
+import { resourceId } from "../lib/resource-id.ts";
 import { couponOutput } from "../lib/params.ts";
 
 interface Input {
@@ -48,7 +49,7 @@ const createCoupon: ActionDefinition<Input> = {
     { key: "expiresAt", label: "Expires At", type: "datetime" },
     {
       key: "eventId",
-      label: "Event ID",
+      label: "Event",
       type: "string",
       hint: "Optional. Scope the coupon to a single event.",
     },
@@ -66,7 +67,7 @@ const createCoupon: ActionDefinition<Input> = {
         discountValue: input.discountValue,
         maxUses: input.maxUses,
         expiresAt: input.expiresAt,
-        eventId: input.eventId,
+        eventId: input.eventId ? resourceId(input.eventId.trim(), "events") : undefined,
       },
     });
   },

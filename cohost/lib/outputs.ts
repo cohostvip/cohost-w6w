@@ -438,12 +438,58 @@ export const ATTENDEE_SAMPLE = {
 
 // ---- trigger payloads -----------------------------------------------------------------------
 
+/** One answer to a form, as `GET /forms/submissions/{id}` returns it. */
+export const FORM_RESPONSE_OUTPUT: OutputField[] = [
+  s("id", "Response ID"),
+  s("formId", "Form ID"),
+  s("formName", "Form name"),
+  n("version", "Form version answered"),
+  s("subject", "Who or what it is about (a prefixed ID)"),
+  s("subjectName", "Name of who or what it is about"),
+  s("orderNumber", "Order number"),
+  s("status", "Status (submitted, accepted, changes_requested, …)"),
+  s("createdAt", "Submitted (UTC)"),
+  s("reviewedAt", "Reviewed (UTC)"),
+  s("reviewedBy", "Reviewed by"),
+  s("reviewNote", "Review note"),
+  s("replacedBy", "Newer response that replaced it"),
+  o("answers", "Answers, by question key"),
+  o("form", "The form's questions"),
+  o("documents", "Documents shown"),
+  a("files", "Uploaded files"),
+  o("signing", "Signature details (null when not signed)"),
+  s("signing.signedAt", "Signed (UTC)"),
+  o("certificate", "Signature certificate (null when not signed)"),
+];
+
+export const FORM_RESPONSE_SAMPLE = {
+  id: "SampleResponse01",
+  formId: "SampleForm01",
+  formName: "Activity Waiver",
+  version: 1,
+  subject: `att_${ID.attendee}`,
+  subjectName: "Sam Sample",
+  orderNumber: "100123",
+  status: "submitted",
+  createdAt: "2026-11-01T20:34:09.000Z",
+  reviewedAt: null,
+  reviewedBy: null,
+  reviewNote: null,
+  replacedBy: null,
+  answers: { emergency_contact: "Alex Sample", agree: true },
+  form: {},
+  documents: {},
+  files: [],
+  signing: { signedAt: "2026-11-01T20:34:09.000Z" },
+  certificate: null,
+};
+
 /** The envelope every trigger shares; `data` is declared per trigger. */
 function payloadOutput(dataLabel: string, dataFields: readonly OutputField[], extraMeta: OutputField[] = []): OutputField[] {
   return [
     s("urn", "URN of the object that changed"),
     s("action", "Action (e.g. order.placed, event.updated)"),
-    s("type", "Type (event, offering, order, attendee)"),
+    s("type", "Type (event, offering, order, attendee, form)"),
     s("id", "Object ID"),
     s("timestamp", "When it happened (UTC)"),
     o("data", `${dataLabel} (null once deleted)`),
@@ -515,6 +561,15 @@ export const ATTENDEE_CHANGED_SAMPLE = payloadSample(
   `/events/${ID.event}/attendees/${ID.attendee}`,
   ATTENDEE_SAMPLE,
   [],
+);
+
+export const FORM_RESPONSE_CHANGED_OUTPUT: OutputField[] = payloadOutput("Form response", FORM_RESPONSE_OUTPUT);
+export const FORM_RESPONSE_CHANGED_SAMPLE = payloadSample(
+  "form.submitted",
+  `/formSubmissions/${FORM_RESPONSE_SAMPLE.id}`,
+  FORM_RESPONSE_SAMPLE,
+  [],
+  { eventId: null },
 );
 
 // ---- sales channel --------------------------------------------------------------------------
@@ -710,180 +765,3 @@ export const CHANNEL_CHANGED_SAMPLE = {
   type: "channelEvent",
   id: ID.event,
 };
-
-// ---- forms ----------------------------------------------------------------------------------
-
-/** A form without its content, as `GET /forms` lists it. */
-export const FORM_OUTPUT: OutputField[] = [
-  s("id", "Form ID"),
-  s("jsonId", "Form json_id (frm_…)"),
-  s("name", "Name"),
-  n("publishedVersion", "Published version (null while not published)"),
-  n("draftVersion", "Draft version (null when there is no draft)"),
-  n("minVersion", "Oldest version whose answers still count"),
-  n("attachmentCount", "Places it is asked"),
-  s("createdAt", "Created (UTC)"),
-  s("updatedAt", "Updated (UTC)"),
-  s("archivedAt", "Archived (UTC, null when not)"),
-];
-
-/** A form with one version's content. */
-export const FORM_DETAIL_OUTPUT: OutputField[] = [
-  ...FORM_OUTPUT,
-  n("version", "Version returned"),
-  s("status", "Status of that version (published, draft)"),
-  s("publishedAt", "Published (UTC)"),
-  n("specVersion", "Version of the form format"),
-  s("title", "Title shown to respondents"),
-  o("form", "Questions (JSON Schema)"),
-  o("ui", "Layout (JSON Forms UI schema)"),
-  o("translations", "Translations"),
-  o("documents", "Documents to sign"),
-];
-
-/** A draft also says what still stops it from being published. */
-export const FORM_DRAFT_OUTPUT: OutputField[] = [
-  ...FORM_DETAIL_OUTPUT,
-  a("issues", "What stops it from being published", [s("path", "Where"), s("message", "What is wrong")]),
-];
-
-/** Where a form is asked. */
-export const FORM_ASK_OUTPUT: OutputField[] = [
-  s("id", "Ask ID"),
-  s("formId", "Form ID"),
-  s("target", "Target (json_id)"),
-  s("ask", "Who answers (self, attendee, order, manual)"),
-  b("required", "Required"),
-  b("review", "Reviewed by the organizer"),
-  b("holdCheckIn", "Check-in waits for it"),
-  b("holdTickets", "Tickets wait for it"),
-  s("appliesFrom", "Applies to orders from (UTC)"),
-  s("createdAt", "Created (UTC)"),
-];
-
-export const FORM_LINK_OUTPUT: OutputField[] = [
-  s("id", "Link ID"),
-  s("subject", "Who it is for (json_id)"),
-  s("formId", "Form ID (null = every form asked there)"),
-  s("createdBy", "Created by (user ID)"),
-  s("createdAt", "Created (UTC)"),
-  s("expiresAt", "Expires (UTC)"),
-  s("revokedAt", "Revoked (UTC, null when not)"),
-];
-/** Only the step that makes a link returns these. */
-export const FORM_NEW_LINK_OUTPUT: OutputField[] = [
-  ...FORM_LINK_OUTPUT,
-  s("url", "The link to send (anyone who has it can answer)"),
-  s("token", "The link's secret"),
-];
-
-const FORM_SUBJECT_FIELDS: OutputField[] = [
-  s("subject", "Who it is for (json_id)"),
-  s("subjectType", "Kind (order, attendee, user, …)"),
-  s("subjectId", "ID of that order, attendee or person"),
-];
-
-export const FORM_REQUIREMENT_OUTPUT: OutputField[] = [
-  ...FORM_SUBJECT_FIELDS,
-  s("kind", "Kind of respondent"),
-  s("name", "Name"),
-  s("orderNumber", "Order number"),
-  s("eventName", "Event"),
-  s("formId", "Form ID"),
-  s("formName", "Form"),
-  b("required", "Required"),
-  b("review", "Reviewed by the organizer"),
-  b("holdCheckIn", "Check-in waits for it"),
-  b("holdTickets", "Tickets wait for it"),
-  s("status", "Status (missing, in_review, changes_requested, complete, exempt)"),
-  s("submissionId", "Submission ID"),
-  s("submittedAt", "Submitted (UTC)"),
-  s("exemptionId", "Exemption ID"),
-];
-
-/** A submission without its answers, as `GET /forms/submissions` lists it. */
-export const FORM_SUBMISSION_SUMMARY_OUTPUT: OutputField[] = [
-  s("id", "Submission ID"),
-  s("jsonId", "Submission json_id (fsb_…)"),
-  s("formId", "Form ID"),
-  s("formName", "Form"),
-  n("version", "Form version answered"),
-  ...FORM_SUBJECT_FIELDS,
-  s("subjectName", "Name"),
-  s("orderNumber", "Order number"),
-  s("status", "Status (in_review, changes_requested, complete)"),
-  s("createdAt", "Submitted (UTC)"),
-  s("reviewedAt", "Reviewed (UTC)"),
-  s("reviewedBy", "Reviewed by (user ID)"),
-  s("reviewNote", "Review note"),
-  s("replacedBy", "Replaced by submission ID"),
-];
-
-export const FORM_SUBMISSION_OUTPUT: OutputField[] = [
-  ...FORM_SUBMISSION_SUMMARY_OUTPUT,
-  o("answers", "Answers (by question key)"),
-  s("title", "Form title"),
-  o("form", "Questions (JSON Schema)"),
-  o("ui", "Layout (JSON Forms UI schema)"),
-  o("signing", "Record of signing"),
-  s("signing.signedAt", "Signed (UTC)"),
-  s("signing.ip", "IP address"),
-  s("signing.userAgent", "Browser"),
-  s("signing.locale", "Language"),
-  s("signing.definitionSha256", "Fingerprint of the form that was answered"),
-  a("files", "Uploaded files", [
-    s("id", "File ID"),
-    s("field", "Question key"),
-    s("contentType", "Type"),
-    n("size", "Size (bytes)"),
-    s("createdAt", "Uploaded (UTC)"),
-    s("deletedAt", "Deleted (UTC)"),
-    s("deleteReason", "Why it was deleted"),
-  ]),
-];
-
-export const FORM_SUBMISSION_SAMPLE = {
-  id: "SampleSubmission01",
-  jsonId: "fsb_SampleSubmission01",
-  formId: "SampleForm01",
-  formName: "Waiver",
-  version: 1,
-  subject: `ord_${ID.order}`,
-  subjectType: "order",
-  subjectId: ID.order,
-  subjectName: "Sam Sample",
-  orderNumber: "10000000001",
-  status: "complete",
-  createdAt: "2026-11-01T20:34:10.000Z",
-  reviewedAt: null,
-  reviewedBy: null,
-  reviewNote: null,
-  replacedBy: null,
-  answers: { shirtSize: "M" },
-  title: "Waiver",
-  form: { type: "object", properties: { shirtSize: { type: "string", title: "Shirt size" } } },
-  ui: { type: "VerticalLayout", elements: [{ type: "Control", scope: "#/properties/shirtSize" }] },
-  signing: {
-    signedAt: "2026-11-01T20:34:10.000Z",
-    ip: "192.0.2.1",
-    userAgent: "Sample Browser",
-    locale: "en",
-    definitionSha256: "0000000000000000000000000000000000000000000000000000000000000000",
-  },
-  files: [
-    {
-      id: "SampleFile01",
-      field: "photo",
-      contentType: "image/jpeg",
-      size: 120000,
-      createdAt: "2026-11-01T20:33:00.000Z",
-      deletedAt: null,
-      deleteReason: null,
-    },
-  ],
-};
-
-/** Form Submitted: `data` is the submission. It names no event, so `meta.eventId` is null. */
-export const FORM_SUBMITTED_OUTPUT: OutputField[] = payloadOutput("Submission", FORM_SUBMISSION_OUTPUT);
-const submitted = payloadSample("form.submitted", "/formSubmissions/SampleSubmission01", FORM_SUBMISSION_SAMPLE, []);
-export const FORM_SUBMITTED_SAMPLE = { ...submitted, meta: { ...submitted.meta, eventId: null } };

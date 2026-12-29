@@ -1,9 +1,10 @@
 import type { ActionDefinition } from "@w6w/types";
 import { CohostClient } from "../lib/client.ts";
+import { filterQuery, type OtherFiltersInput, otherFiltersParam } from "../lib/filters.ts";
 import { resourceId } from "../lib/resource-id.ts";
 import type { Attendee } from "../lib/types.ts";
 
-interface Input {
+interface Input extends OtherFiltersInput {
   order: string;
   /** Optional user id, forwarded as `?uid=` for auth context. */
   uid?: string;
@@ -29,6 +30,7 @@ const listOrderAttendees: ActionDefinition<Input> = {
       type: "string",
       hint: "Optional. Forwarded as ?uid= for auth context.",
     },
+    otherFiltersParam,
   ],
   output: [{ key: "results", type: "array", label: "Attendees" }],
 
@@ -37,7 +39,7 @@ const listOrderAttendees: ActionDefinition<Input> = {
     const client = new CohostClient(ctx);
     const results = await client.request<Attendee[]>(
       `/orders/${encodeURIComponent(resourceId(input.order, "orders"))}/attendees`,
-      { query: { uid: input.uid } },
+      { query: filterQuery(input.filters, { uid: input.uid }) },
     );
     return { results };
   },

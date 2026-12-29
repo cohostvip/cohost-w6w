@@ -4,7 +4,7 @@
  * Dynamic fields are specified upstream (`docs/dynamic-fields.md`, the Param and Action RFCs,
  * `packages/types/src/{hooks,param}.ts`) but are not in the published `@w6w/types@0.1.0`. This
  * module mirrors the upstream contracts verbatim and augments `Param`, `DynamicOptions` and
- * `ActionDefinition` with the additive fields, so this app compiles today against the published
+ * `ActionDefinition` with the additive fields (plus the layout ones, `row` and `advanced`), so this app compiles today against the published
  * types. The trigger side lives on the `TriggerDefinition` shim in `w6w-triggers.ts`.
  *
  * DELETE THIS FILE once `@w6w/types` exports `ResolveFieldsHook` and carries `config`,
@@ -39,8 +39,15 @@ export type ResolveFieldsHook = (
 
 declare module "@w6w/types" {
   interface Param {
-    /** Type-specific render/behavior options. `allowCustom` makes a dynamic field a combobox. */
-    config?: { allowCustom?: boolean };
+    /**
+     * Type-specific render/behavior options. `allowCustom` makes a dynamic field a combobox;
+     * `valueFormat: "csv"` stores a multiselect as `a,b` instead of an array.
+     */
+    config?: { allowCustom?: boolean; valueFormat?: "array" | "csv" };
+    /** Adjacent params with the same id share one line of the form. */
+    row?: string;
+    /** Show the (optional) param under "Additional parameters". */
+    advanced?: boolean;
   }
 
   interface DynamicOptions {

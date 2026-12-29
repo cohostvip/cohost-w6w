@@ -33,6 +33,21 @@ test("list-events: spreads arbitrary filters into the query", async () => {
   expect(new URL(calls[0].url).searchParams.get("status")).toBe("live");
 });
 
+test("list-events: sends the start range on the event's own clock, not as UTC", async () => {
+  const { ctx, calls } = mockCtx([{ body: [] }]);
+  await listEvents.execute({ startFrom: "2027-01-01T00:00", startTo: "2027-02-01T00:00:00Z" }, ctx);
+  const query = new URL(calls[0].url).searchParams;
+  expect(query.get("startFrom")).toBe("2027-01-01T00:00");
+  expect(query.get("startTo")).toBe("2027-02-01T00:00:00Z");
+});
+
+test("list-events: a start date mapped to the Now step's whole output sends its time", async () => {
+  const { ctx, calls } = mockCtx([{ body: [] }]);
+  await listEvents.execute({ startFrom: { iso: "2027-01-01T05:00:00.000Z", epoch: 1 } }, ctx);
+  expect(new URL(calls[0].url).searchParams.get("startFrom")).toBe("2027-01-01T05:00:00.000Z");
+  await expect(listEvents.execute({ startTo: { id: "e1" } }, ctx)).rejects.toThrow("Starts Before: expected a date");
+});
+
 test("get-event: GETs /events/{id}", async () => {
   const { ctx, calls } = mockCtx([{ body: { id: "evt_1" } }]);
   const out = await getEvent.execute({ event: "evt_1" }, ctx);

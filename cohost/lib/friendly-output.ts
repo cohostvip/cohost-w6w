@@ -15,6 +15,7 @@ export const friendlyParam: Param = {
   label: "Friendly Format",
   type: "boolean",
   default: false,
+  advanced: true,
   hint: "Return amounts and dates pre-formatted (e.g. costs.total.display → \"$55\") instead of \"USD,5500\" and ISO strings.",
 };
 

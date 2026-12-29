@@ -1,5 +1,6 @@
 import type { HookContext } from "@w6w/types";
 import { CohostApiError, CohostClient } from "./client.ts";
+import { filterQuery } from "./filters.ts";
 
 /** One listing of an event on a sales channel. */
 export interface ChannelListingRef {
@@ -36,9 +37,13 @@ export function isCohostNotFound(error: unknown): boolean {
  * each `unavailable` while the organizer has paused sales on the channel. 404 as
  * {@link fetchChannelEvent}.
  */
-export function fetchChannelEventTickets<T = unknown>(ctx: HookContext, ref: ChannelListingRef): Promise<T[]> {
+export function fetchChannelEventTickets<T = unknown>(
+  ctx: HookContext,
+  ref: ChannelListingRef,
+  filters?: unknown,
+): Promise<T[]> {
   return new CohostClient(ctx).request<T[]>(`/events/${encodeURIComponent(ref.eventId)}/tickets`, {
-    query: { listingId: ref.listingId?.trim() },
+    query: filterQuery(filters, { listingId: ref.listingId?.trim() }),
     headers: { "x-cohost-channel-id": ref.channelId },
   });
 }

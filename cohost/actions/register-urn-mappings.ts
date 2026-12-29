@@ -2,7 +2,7 @@ import type { ActionDefinition } from "@w6w/types";
 import registerUrnMapping from "./register-urn-mapping.ts";
 
 interface Input {
-  mappings: Array<{ urn: string; mappedUrn: string; labels?: Record<string, unknown> }>;
+  mappings: Array<{ urn: string; mappedUrn: string; labels?: Record<string, unknown>; dependencies?: string[]; replace?: boolean }>;
 }
 
 /** Batch wrapper over `register-urn-mapping`: one POST /rms/urn/mappings per item, in order. */
@@ -16,7 +16,7 @@ const registerUrnMappings: ActionDefinition<Input> = {
   params: [
     {
       key: "mappings", label: "Mappings", type: "json", required: true,
-      hint: "JSON array of { urn, mappedUrn, labels? } — the inputs of Register URN Mapping.",
+      hint: "JSON array of { urn, mappedUrn, labels?, dependencies?, replace? } — the inputs of Register URN Mapping.",
     },
   ],
   output: [

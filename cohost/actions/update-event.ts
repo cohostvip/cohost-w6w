@@ -18,7 +18,7 @@ const updateEvent: ActionDefinition<Input> = {
   description: "Partially update a Cohost event.",
   idempotent: true,
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "patch",
       label: "Changes",

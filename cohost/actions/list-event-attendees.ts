@@ -1,48 +1,23 @@
-import type { ActionDefinition } from "@w6w/types";
-import { CohostClient } from "../lib/client.ts";
-import { resourceId } from "../lib/resource-id.ts";
-import {
-  paginatedOutput,
-  paginationParams,
-  paginationQuery,
-  type PaginationInput,
-} from "../lib/params.ts";
-
-interface Input extends PaginationInput {
-  event: string;
-  filters?: Record<string, string | number | boolean>;
-}
+import { endpoint, eventId, pages, text } from "../lib/endpoint.ts";
+import { paginatedOutput } from "../lib/params.ts";
 
 /**
- * GET /events/{event}/attendees — paginated attendee list.
+ * GET /events/{event}/attendees — the event's attendees; all of them unless a page is asked for.
  *
- * Not a public endpoint: requires an authenticated token with access to the event.
+ * Not a public endpoint: requires an authenticated token with access to the event. To filter by
+ * status or text, or across events, use `search-attendees`.
  */
-const listEventAttendees: ActionDefinition<Input> = {
+export default endpoint({
   key: "list-event-attendees",
-  type: "read",
   resource: "attendee",
   title: "List Event Attendees",
   description: "List attendees on a Cohost event, paginated. Requires authentication.",
+  endpoint: "GET /events/{event}/attendees",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
-    ...paginationParams,
-    {
-      key: "filters",
-      label: "Filters",
-      type: "json",
-      hint: "Optional key/value object appended to the query string.",
-    },
+    eventId,
+    text("orderId", "Order", { collection: "orders", hint: "Order ID or URN. Only this order's attendees." }),
+    ...pages,
   ],
+  list: "results",
   output: paginatedOutput("Attendees"),
-
-  async execute(input, ctx) {
-    ctx.log("info", "listing event attendees", { event: input.event });
-    const client = new CohostClient(ctx);
-    return client.request(`/events/${encodeURIComponent(resourceId(input.event, "events"))}/attendees`, {
-      query: { ...input.filters, ...paginationQuery(input) },
-    });
-  },
-};
-
-export default listEventAttendees;
+});

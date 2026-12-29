@@ -20,8 +20,8 @@ const deleteEventTicket: ActionDefinition<Input> = {
   description: "Delete a ticket type from a Cohost event.",
   idempotent: true,
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
-    { key: "ticket", label: "Ticket ID", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
+    { key: "ticket", label: "Ticket", type: "string", required: true },
   ],
   output: [
     { key: "deleted", type: "boolean", label: "Deleted" },

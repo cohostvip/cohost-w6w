@@ -41,7 +41,7 @@ const getChannelEvent: ActionDefinition<Input> = {
     "Fetch an event as your sales channel shows it — its channel name, content blocks (with the description), whether sales are on, and its tickets at channel prices.",
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID, slug or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "listingId",
       label: "Listing ID",

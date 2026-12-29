@@ -19,7 +19,7 @@ const getEventBlocks: ActionDefinition<Input> = {
   title: "Get Event Content Blocks",
   description: "Fetch the content blocks of a Cohost event, in display order.",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
   ],
   output: [{ key: "blocks", type: "array", label: "Content Blocks" }],
 

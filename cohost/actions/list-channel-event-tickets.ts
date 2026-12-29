@@ -6,6 +6,7 @@ import {
   isCohostNotFound,
   notShownOnChannel,
 } from "../lib/channel-event.ts";
+import { type OtherFiltersInput, otherFiltersParam } from "../lib/filters.ts";
 import { CHANNEL_TICKET_OUTPUT } from "../lib/outputs.ts";
 import { resourceId } from "../lib/resource-id.ts";
 import type { OutputField } from "../lib/w6w-triggers.ts";
@@ -14,7 +15,7 @@ const OUTPUT: OutputField[] = [
   { key: "results", type: "array", label: "Tickets on the channel", items: CHANNEL_TICKET_OUTPUT },
 ];
 
-interface Input {
+interface Input extends OtherFiltersInput {
   channelId: string;
   /** Event id, slug or URN. */
   event: string;
@@ -36,7 +37,7 @@ const listChannelEventTickets: ActionDefinition<Input> = {
   description: "List the tickets your sales channel sells for an event, at the channel's prices.",
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID, slug or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "listingId",
       label: "Listing ID",
@@ -44,6 +45,7 @@ const listChannelEventTickets: ActionDefinition<Input> = {
       default: "primary",
       hint: "primary, or an extra listing's id (meta.listingId on Channel Event Changed).",
     },
+    otherFiltersParam,
   ],
   output: OUTPUT,
 
@@ -57,7 +59,7 @@ const listChannelEventTickets: ActionDefinition<Input> = {
     };
     ctx.log("info", "listing channel event tickets", { ...ref });
     try {
-      return { results: await fetchChannelEventTickets(ctx, ref) };
+      return { results: await fetchChannelEventTickets(ctx, ref, input.filters) };
     } catch (error) {
       if (isCohostNotFound(error)) throw notShownOnChannel(ref);
       throw error;

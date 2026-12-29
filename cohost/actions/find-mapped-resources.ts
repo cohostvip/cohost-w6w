@@ -1,10 +1,12 @@
 import type { ActionDefinition } from "@w6w/types";
 import { CohostClient } from "../lib/client.ts";
+import { filterQuery, type OtherFiltersInput, otherFiltersParam } from "../lib/filters.ts";
 import type { OutputField } from "../lib/w6w-triggers.ts";
 
-interface Input {
+interface Input extends OtherFiltersInput {
   /** The URN whose mapped resources to list, e.g. a ticket-changed trigger's `urn`. */
   urn: string;
+  type?: string;
   /** All supplied labels must match on the counterpart resource. */
   labels?: Record<string, unknown>;
 }
@@ -59,6 +61,8 @@ const findMappedResources: ActionDefinition<Input> = {
       key: "labels", label: "Label filters", type: "json", required: false,
       hint: "Optional JSON object with any label keys and values to match on mapped resources. All supplied labels must match; extra stored labels are allowed. Leave empty for no label filtering.",
     },
+    { key: "type", label: "Resource Type", type: "string", hint: "Optional. Only mapped resources of this type." },
+    otherFiltersParam,
   ],
   output: OUTPUT,
   sample: {
@@ -84,7 +88,11 @@ const findMappedResources: ActionDefinition<Input> = {
     ctx.log("info", "finding mapped resources", { urn: input.urn });
     const client = new CohostClient(ctx);
     const results = await client.request<MappedResource[]>("/rms/urn/search", {
-      query: { urn: input.urn, labels: input.labels === undefined ? undefined : JSON.stringify(input.labels) },
+      query: filterQuery(input.filters, {
+        urn: input.urn,
+        type: input.type,
+        labels: input.labels === undefined ? undefined : JSON.stringify(input.labels),
+      }),
     });
     return { results };
   },

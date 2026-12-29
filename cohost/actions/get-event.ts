@@ -16,7 +16,7 @@ const getEvent: ActionDefinition<Input> = {
   title: "Get Event",
   description: "Fetch a Cohost event by id or URN.",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
   ],
   output: eventOutput,
 

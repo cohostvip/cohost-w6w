@@ -41,6 +41,7 @@ const createChannel: ActionDefinition<Input> = {
       key: "fields",
       label: "Other fields",
       type: "json",
+      advanced: true,
       hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true, "allowBulkListings": true } }.',
     },
   ],
@@ -48,7 +49,8 @@ const createChannel: ActionDefinition<Input> = {
 
   async execute(input, ctx) {
     const extra = input.fields && typeof input.fields === "object" && !Array.isArray(input.fields) ? input.fields : {};
-    const channel: Record<string, unknown> = { ...extra, name: input.name.trim(), type: input.type };
+    // The API requires `filters`; empty means every event added to the channel.
+    const channel: Record<string, unknown> = { filters: {}, ...extra, name: input.name.trim(), type: input.type };
     if (input.description?.trim()) channel.description = input.description.trim();
     if (input.isPublic !== undefined) channel.isPublic = input.isPublic;
     const pricing = defaultPricingOf(input);

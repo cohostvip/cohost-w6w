@@ -13,7 +13,7 @@ subdirectory (`github:cohostvip/cohost-w6w@main#cohost`,
 
 | App | Path | What it does |
 | --- | --- | --- |
-| **Cohost** | [`./cohost`](./cohost) | Orders, events, tickets, checkout, coupons, organizers, users — a 1:1 mirror of the public [`@cohostvip/cohost-node`](https://www.npmjs.com/package/@cohostvip/cohost-node) SDK, plus triggers for `order.placed` / `order.changed` / `order.confirmation-requested`. |
+| **Cohost** | [`./cohost`](./cohost) | Events, orders, refunds, attendees, forms, waitlists, contacts, pricing, sales channels and more, plus triggers for their changes. |
 | **Eventbrite ⇄ Cohost** | [`./transformers/eventbrite`](./transformers/eventbrite) | Bidirectional format transformers between Cohost's and Eventbrite's event/ticket/order shapes — no network calls of its own, pure data mapping for workflows that bridge the two platforms. |
 | **DICE ⇄ Cohost** | [`./transformers/dice`](./transformers/dice) | DICE orders → Cohost orders, ready for Upsert Order (events and ticket types to follow) — no network calls of its own, pure data mapping for workflows that bring DICE sales into Cohost. |
 

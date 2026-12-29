@@ -27,7 +27,7 @@ const setChannelListingProperties: ActionDefinition<Input> = {
   idempotent: true,
   params: [
     channelIdParam({ required: true }),
-    { key: "eventId", label: "Event ID", type: "string", required: true },
+    { key: "eventId", label: "Event", type: "string", required: true },
     {
       key: "properties",
       label: "Properties",

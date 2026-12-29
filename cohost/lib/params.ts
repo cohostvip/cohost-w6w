@@ -6,7 +6,24 @@
  * `search-events` maps `page` / `size` onto it so every list action takes the same
  * inputs and returns the same `pagination` shape.
  */
-import type { OutputField, Param } from "@w6w/types";
+import type { AnyActionDefinition, OutputField, Param } from "@w6w/types";
+import type {} from "./w6w-fields.ts";
+
+/**
+ * The step form shows a select's first option while it holds no value, though nothing is sent: a
+ * list sorted newest first would read "Ascending". An optional select without a default therefore
+ * starts with an empty option; every action already treats an empty value as not given.
+ */
+export function withEmptyOption(action: AnyActionDefinition): AnyActionDefinition {
+  return {
+    ...action,
+    params: action.params?.map((p) =>
+      p.type === "select" && !p.required && p.default === undefined && Array.isArray(p.options)
+        ? { ...p, options: [{ value: "", label: "Not set" }, ...p.options] }
+        : p
+    ),
+  };
+}
 
 /**
  * `companyId` — the Cohost company a URN belongs to. It is always the calling w6w account, so
@@ -35,6 +52,7 @@ export const paginationParams: Param[] = [
     key: "page",
     label: "Page",
     type: "number",
+    row: "page",
     hint: "1-based page number.",
     validation: { integer: true, min: 1 },
   },
@@ -42,7 +60,8 @@ export const paginationParams: Param[] = [
     key: "size",
     label: "Page Size",
     type: "number",
-    hint: "Results per page.",
+    row: "page",
+    hint: "Results per page, up to 100.",
     validation: { integer: true, min: 1 },
   },
 ];
@@ -65,6 +84,18 @@ export const paginationQuery = (input: PaginationInput) => ({
   page: input.page,
   size: input.size ?? (input.page === undefined ? undefined : DEFAULT_PAGE_SIZE),
 });
+
+/** Every status an event can have. */
+export const EVENT_STATUS_OPTIONS = [
+  "draft",
+  "queued",
+  "live",
+  "started",
+  "ended",
+  "completed",
+  "canceled",
+  "archived",
+].map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
 
 /** Output of a `page`/`size` paginated list, post envelope-unwrap. */
 export const paginatedOutput = (label: string): OutputField[] => [

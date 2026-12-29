@@ -1,7 +1,8 @@
 import type { ActionDefinition } from "@w6w/types";
 import { CohostClient } from "../lib/client.ts";
+import { filterQuery, type OtherFiltersInput, otherFiltersParam } from "../lib/filters.ts";
 
-interface Input {
+interface Input extends OtherFiltersInput {
   channelId: string;
   limit?: number;
   offset?: number;
@@ -34,6 +35,7 @@ const listUsers: ActionDefinition<Input> = {
       key: "limit",
       label: "Limit",
       type: "number",
+      row: "page",
       hint: "Default 20, max 100.",
       validation: { integer: true, min: 1, max: 100 },
     },
@@ -41,10 +43,12 @@ const listUsers: ActionDefinition<Input> = {
       key: "offset",
       label: "Offset",
       type: "number",
+      row: "page",
       hint: "Default 0.",
       validation: { integer: true, min: 0 },
     },
     { key: "verified", label: "Verified Only", type: "boolean" },
+    otherFiltersParam,
   ],
   output: [
     { key: "results", type: "array", label: "Profiles" },
@@ -58,7 +62,7 @@ const listUsers: ActionDefinition<Input> = {
     ctx.log("info", "listing user profiles", { channelId: input.channelId });
     const client = new CohostClient(ctx);
     return client.request("/users", {
-      query: { limit: input.limit, offset: input.offset, verified: input.verified },
+      query: filterQuery(input.filters, { limit: input.limit, offset: input.offset, verified: input.verified }),
       headers: { "x-cohost-channel-id": input.channelId },
     });
   },
