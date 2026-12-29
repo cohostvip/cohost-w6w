@@ -15,6 +15,7 @@
  * the full entity via `ctx.fetch`, so they need this mock too.
  */
 import type { HookContext } from "@w6w/types";
+import type { AnyTriggerDefinition } from "../lib/w6w-triggers.ts";
 
 export interface MockResponse {
   status?: number;
@@ -97,4 +98,23 @@ export function mockCtx(responses: MockResponse[] = []): MockCtx {
   };
 
   return { ctx, calls, logs };
+}
+
+/**
+ * Deliver one webhook call the way w6w does: `handleIngest` while the sender waits for the receive
+ * to answer, then — at dispatch — `parseOutput` (when the trigger declares it) on every event that
+ * stored. Returns what the runs receive as `trigger.event`.
+ */
+export async function deliver(
+  trigger: AnyTriggerDefinition,
+  input: { raw: unknown; params: unknown; state: unknown; subscriptionId: string },
+  ctx: HookContext,
+): Promise<unknown[]> {
+  const stored = await trigger.handleIngest(input, ctx);
+  if (!trigger.parseOutput) return stored;
+  const out: unknown[] = [];
+  for (const normalized of stored) {
+    out.push(await trigger.parseOutput({ call: input.raw, normalized, subscriptionId: input.subscriptionId }, ctx));
+  }
+  return out;
 }

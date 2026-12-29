@@ -1,6 +1,6 @@
 import { type SubscriptionState, subscribeWebhook, unsubscribeWebhook } from "../lib/notification.ts";
 import { ORDER_TRIGGER_OUTPUT, orderTriggerSample } from "../lib/outputs.ts";
-import { type TriggerPayload, toPayload } from "../lib/payload.ts";
+import { type TriggerPayload, fetchOnDispatch } from "../lib/payload.ts";
 import type { TriggerDefinition } from "../lib/w6w-triggers.ts";
 
 /**
@@ -26,9 +26,9 @@ const orderChanged: TriggerDefinition<Record<string, never>, TriggerPayload, Sub
     return unsubscribeWebhook(ctx, state);
   },
 
-  async handleIngest({ raw }, ctx) {
-    return [await toPayload(raw, ctx)];
-  },
+  // Acknowledge at once; fetch the object at dispatch (see `fetchOnDispatch`).
+  handleIngest: fetchOnDispatch.handleIngest,
+  parseOutput: fetchOnDispatch.parseOutput,
 };
 
 export default orderChanged;

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { mockCtx } from "../_helpers.ts";
+import { deliver, mockCtx } from "../_helpers.ts";
 import orderConfirmationRequested from "../../triggers/order-confirmation-requested.ts";
 
 const PING = {
@@ -37,11 +37,11 @@ test("order-confirmation-requested: onUnsubscribe DELETEs /webhooks/{id} from st
   expect(new URL(calls[0].url).pathname).toBe("/v1/webhooks/wh_3");
 });
 
-test("order-confirmation-requested: handleIngest sends the unified payload — the fetched order in data, its payments in meta", async () => {
+test("order-confirmation-requested: a delivery sends the unified payload — the fetched order in data, its payments in meta", async () => {
   const order = { id: "ord_abc", status: "placed", orderNumber: "CH-100245", contextId: "evt_ev_1" };
   const transactions = [{ provider: "authnet", status: "approved" }];
   const { ctx, calls } = mockCtx([{ body: { order, organizer: null, transaction: null, transactions } }]);
-  const events = await orderConfirmationRequested.handleIngest(
+  const events = await deliver(orderConfirmationRequested, 
     { raw: { body: PING }, params: {}, state: { webhookId: "wh_3" }, subscriptionId: "sub_3" },
     ctx,
   );

@@ -129,8 +129,11 @@ same place whichever trigger started the run:
 - `data` is the object as its `get-*` action returns it — the order (`get-order`'s
   `order`: read `data.customer.email`, `data.costs.total`, `data.items`), the event,
   the ticket or the attendee. Cohost's webhook is only a notification
-  (`{id, action, urn, context, data?: {changedFields}}`), never the object, so
-  `handleIngest` fetches it. A deleted object has nothing to fetch: `data` is `null`.
+  (`{id, action, urn, context, data?: {changedFields}}`), never the object, so the
+  trigger fetches it — in `parseOutput`, after w6w has acknowledged the delivery, so
+  Cohost's webhook never waits on a call back to Cohost (`handleIngest` only reads the
+  ping, and a failed fetch is retried by w6w's dispatcher). A deleted object has
+  nothing to fetch: `data` is `null`.
 - `meta.changedFields` lists each changed top-level key plus every changed dotted path
   under it — a tax change gives `["costs", "costs.tax", "costs.total"]`; arrays are
   listed whole. It names fields only: the old values are not sent.
