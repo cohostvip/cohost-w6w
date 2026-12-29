@@ -1,6 +1,6 @@
 {
   "name": "cohost-w6w",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Cohost app for w6w: triggers and actions for events, orders, attendees, forms, contacts, pricing and sales channels.",
   "license": "MIT",
   "author": { "name": "Cohost", "url": "https://cohost.vip" },

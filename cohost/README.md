@@ -405,7 +405,7 @@ Both user-profile reads select the channel with an `x-cohost-channel-id` header,
 | `publish-form` | `POST /forms/{form}/publish` |
 | `get-form-version` | `GET /forms/{form}/versions/{version}` |
 | `attach-form` | `POST /forms/{form}/attachments` |
-| `list-form-attachments` | `GET /forms/attachments` |
+| `list-form-attachments` | `GET /forms/attachments` (100 per page when Page Size is empty) |
 | `list-form-events` | `GET /events?formId=` |
 | `update-form-attachment` | `PATCH /forms/attachments/{attachment}` |
 | `delete-form-attachment` | `DELETE /forms/attachments/{attachment}` |
