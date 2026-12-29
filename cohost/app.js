@@ -65,9 +65,10 @@ var CohostClient = class {
       throw new CohostApiError(res.status, res.statusText, init.method, url.pathname, detail);
     }
     if (res.status === 204) return void 0;
-    const text = await res.text();
-    if (text === "") return void 0;
-    return unwrapEnvelope(JSON.parse(text));
+    const text3 = await res.text();
+    if (text3 === "") return void 0;
+    if (/^text\/(csv|plain)/.test(res.headers.get("content-type") ?? "")) return text3;
+    return unwrapEnvelope(JSON.parse(text3));
   }
 };
 
@@ -143,11 +144,11 @@ async function unsubscribeWebhook(ctx, state) {
   const client = new CohostClient(ctx);
   await client.request(`/webhooks/${encodeURIComponent(state.webhookId)}`, { method: "DELETE" });
 }
-function pickValues(field, values, allowed, fallback) {
+function pickValues(field2, values, allowed, fallback) {
   const picked = Array.isArray(values) && values.length > 0 ? values.map(String) : [...fallback];
   const unknown = picked.filter((v) => !allowed.includes(v));
   if (unknown.length > 0) {
-    throw new TypeError(`${field}: Unknown value(s) ${unknown.join(", ")}; expected ${allowed.join(", ")}.`);
+    throw new TypeError(`${field2}: Unknown value(s) ${unknown.join(", ")}; expected ${allowed.join(", ")}.`);
   }
   return picked;
 }
@@ -530,11 +531,54 @@ var ATTENDEE_SAMPLE = {
   created: "2026-11-01T20:34:09.000Z",
   changed: "2026-11-01T20:34:09.000Z"
 };
+var FORM_RESPONSE_OUTPUT = [
+  s("id", "Response ID"),
+  s("formId", "Form ID"),
+  s("formName", "Form name"),
+  n("version", "Form version answered"),
+  s("subject", "Who or what it is about (a prefixed ID)"),
+  s("subjectName", "Name of who or what it is about"),
+  s("orderNumber", "Order number"),
+  s("status", "Status (submitted, accepted, changes_requested, \u2026)"),
+  s("createdAt", "Submitted (UTC)"),
+  s("reviewedAt", "Reviewed (UTC)"),
+  s("reviewedBy", "Reviewed by"),
+  s("reviewNote", "Review note"),
+  s("replacedBy", "Newer response that replaced it"),
+  o("answers", "Answers, by question key"),
+  o("form", "The form's questions"),
+  o("documents", "Documents shown"),
+  a("files", "Uploaded files"),
+  o("signing", "Signature details (null when not signed)"),
+  s("signing.signedAt", "Signed (UTC)"),
+  o("certificate", "Signature certificate (null when not signed)")
+];
+var FORM_RESPONSE_SAMPLE = {
+  id: "SampleResponse01",
+  formId: "SampleForm01",
+  formName: "Activity Waiver",
+  version: 1,
+  subject: `att_${ID.attendee}`,
+  subjectName: "Sam Sample",
+  orderNumber: "100123",
+  status: "submitted",
+  createdAt: "2026-11-01T20:34:09.000Z",
+  reviewedAt: null,
+  reviewedBy: null,
+  reviewNote: null,
+  replacedBy: null,
+  answers: { emergency_contact: "Alex Sample", agree: true },
+  form: {},
+  documents: {},
+  files: [],
+  signing: { signedAt: "2026-11-01T20:34:09.000Z" },
+  certificate: null
+};
 function payloadOutput(dataLabel, dataFields, extraMeta = []) {
   return [
     s("urn", "URN of the object that changed"),
     s("action", "Action (e.g. order.placed, event.updated)"),
-    s("type", "Type (event, offering, order, attendee)"),
+    s("type", "Type (event, offering, order, attendee, form)"),
     s("id", "Object ID"),
     s("timestamp", "When it happened (UTC)"),
     o("data", `${dataLabel} (null once deleted)`),
@@ -593,6 +637,14 @@ var ATTENDEE_CHANGED_SAMPLE = payloadSample(
   `/events/${ID.event}/attendees/${ID.attendee}`,
   ATTENDEE_SAMPLE,
   []
+);
+var FORM_RESPONSE_CHANGED_OUTPUT = payloadOutput("Form response", FORM_RESPONSE_OUTPUT);
+var FORM_RESPONSE_CHANGED_SAMPLE = payloadSample(
+  "form.submitted",
+  `/formSubmissions/${FORM_RESPONSE_SAMPLE.id}`,
+  FORM_RESPONSE_SAMPLE,
+  [],
+  { eventId: null }
 );
 var CHANNEL_OUTPUT = [
   s("id", "Channel ID"),
@@ -740,366 +792,25 @@ var CHANNEL_CHANGED_SAMPLE = {
   type: "channelEvent",
   id: ID.event
 };
-var FORM_OUTPUT = [
-  s("id", "Form ID"),
-  s("jsonId", "Form json_id (frm_\u2026)"),
-  s("name", "Name"),
-  n("publishedVersion", "Published version (null while not published)"),
-  n("draftVersion", "Draft version (null when there is no draft)"),
-  n("minVersion", "Oldest version whose answers still count"),
-  n("attachmentCount", "Places it is asked"),
-  s("createdAt", "Created (UTC)"),
-  s("updatedAt", "Updated (UTC)"),
-  s("archivedAt", "Archived (UTC, null when not)")
-];
-var FORM_DETAIL_OUTPUT = [
-  ...FORM_OUTPUT,
-  n("version", "Version returned"),
-  s("status", "Status of that version (published, draft)"),
-  s("publishedAt", "Published (UTC)"),
-  n("specVersion", "Version of the form format"),
-  s("title", "Title shown to respondents"),
-  o("form", "Questions (JSON Schema)"),
-  o("ui", "Layout (JSON Forms UI schema)"),
-  o("translations", "Translations"),
-  o("documents", "Documents to sign")
-];
-var FORM_DRAFT_OUTPUT = [
-  ...FORM_DETAIL_OUTPUT,
-  a("issues", "What stops it from being published", [s("path", "Where"), s("message", "What is wrong")])
-];
-var FORM_ASK_OUTPUT = [
-  s("id", "Ask ID"),
-  s("formId", "Form ID"),
-  s("target", "Target (json_id)"),
-  s("ask", "Who answers (self, attendee, order, manual)"),
-  b("required", "Required"),
-  b("review", "Reviewed by the organizer"),
-  b("holdCheckIn", "Check-in waits for it"),
-  b("holdTickets", "Tickets wait for it"),
-  s("appliesFrom", "Applies to orders from (UTC)"),
-  s("createdAt", "Created (UTC)")
-];
-var FORM_LINK_OUTPUT = [
-  s("id", "Link ID"),
-  s("subject", "Who it is for (json_id)"),
-  s("formId", "Form ID (null = every form asked there)"),
-  s("createdBy", "Created by (user ID)"),
-  s("createdAt", "Created (UTC)"),
-  s("expiresAt", "Expires (UTC)"),
-  s("revokedAt", "Revoked (UTC, null when not)")
-];
-var FORM_NEW_LINK_OUTPUT = [
-  ...FORM_LINK_OUTPUT,
-  s("url", "The link to send (anyone who has it can answer)"),
-  s("token", "The link's secret")
-];
-var FORM_SUBJECT_FIELDS = [
-  s("subject", "Who it is for (json_id)"),
-  s("subjectType", "Kind (order, attendee, user, \u2026)"),
-  s("subjectId", "ID of that order, attendee or person")
-];
-var FORM_REQUIREMENT_OUTPUT = [
-  ...FORM_SUBJECT_FIELDS,
-  s("kind", "Kind of respondent"),
-  s("name", "Name"),
-  s("orderNumber", "Order number"),
-  s("eventName", "Event"),
-  s("formId", "Form ID"),
-  s("formName", "Form"),
-  b("required", "Required"),
-  b("review", "Reviewed by the organizer"),
-  b("holdCheckIn", "Check-in waits for it"),
-  b("holdTickets", "Tickets wait for it"),
-  s("status", "Status (missing, in_review, changes_requested, complete, exempt)"),
-  s("submissionId", "Submission ID"),
-  s("submittedAt", "Submitted (UTC)"),
-  s("exemptionId", "Exemption ID")
-];
-var FORM_SUBMISSION_SUMMARY_OUTPUT = [
-  s("id", "Submission ID"),
-  s("jsonId", "Submission json_id (fsb_\u2026)"),
-  s("formId", "Form ID"),
-  s("formName", "Form"),
-  n("version", "Form version answered"),
-  ...FORM_SUBJECT_FIELDS,
-  s("subjectName", "Name"),
-  s("orderNumber", "Order number"),
-  s("status", "Status (in_review, changes_requested, complete)"),
-  s("createdAt", "Submitted (UTC)"),
-  s("reviewedAt", "Reviewed (UTC)"),
-  s("reviewedBy", "Reviewed by (user ID)"),
-  s("reviewNote", "Review note"),
-  s("replacedBy", "Replaced by submission ID")
-];
-var FORM_SUBMISSION_OUTPUT = [
-  ...FORM_SUBMISSION_SUMMARY_OUTPUT,
-  o("answers", "Answers (by question key)"),
-  s("title", "Form title"),
-  o("form", "Questions (JSON Schema)"),
-  o("ui", "Layout (JSON Forms UI schema)"),
-  o("signing", "Record of signing"),
-  s("signing.signedAt", "Signed (UTC)"),
-  s("signing.ip", "IP address"),
-  s("signing.userAgent", "Browser"),
-  s("signing.locale", "Language"),
-  s("signing.definitionSha256", "Fingerprint of the form that was answered"),
-  a("files", "Uploaded files", [
-    s("id", "File ID"),
-    s("field", "Question key"),
-    s("contentType", "Type"),
-    n("size", "Size (bytes)"),
-    s("createdAt", "Uploaded (UTC)"),
-    s("deletedAt", "Deleted (UTC)"),
-    s("deleteReason", "Why it was deleted")
-  ])
-];
-var FORM_SUBMISSION_SAMPLE = {
-  id: "SampleSubmission01",
-  jsonId: "fsb_SampleSubmission01",
-  formId: "SampleForm01",
-  formName: "Waiver",
-  version: 1,
-  subject: `ord_${ID.order}`,
-  subjectType: "order",
-  subjectId: ID.order,
-  subjectName: "Sam Sample",
-  orderNumber: "10000000001",
-  status: "complete",
-  createdAt: "2026-11-01T20:34:10.000Z",
-  reviewedAt: null,
-  reviewedBy: null,
-  reviewNote: null,
-  replacedBy: null,
-  answers: { shirtSize: "M" },
-  title: "Waiver",
-  form: { type: "object", properties: { shirtSize: { type: "string", title: "Shirt size" } } },
-  ui: { type: "VerticalLayout", elements: [{ type: "Control", scope: "#/properties/shirtSize" }] },
-  signing: {
-    signedAt: "2026-11-01T20:34:10.000Z",
-    ip: "192.0.2.1",
-    userAgent: "Sample Browser",
-    locale: "en",
-    definitionSha256: "0000000000000000000000000000000000000000000000000000000000000000"
-  },
-  files: [
-    {
-      id: "SampleFile01",
-      field: "photo",
-      contentType: "image/jpeg",
-      size: 12e4,
-      createdAt: "2026-11-01T20:33:00.000Z",
-      deletedAt: null,
-      deleteReason: null
-    }
-  ]
-};
-var FORM_SUBMITTED_OUTPUT = payloadOutput("Submission", FORM_SUBMISSION_OUTPUT);
-var submitted = payloadSample("form.submitted", "/formSubmissions/SampleSubmission01", FORM_SUBMISSION_SAMPLE, []);
-var FORM_SUBMITTED_SAMPLE = { ...submitted, meta: { ...submitted.meta, eventId: null } };
-
-// lib/resource-id.ts
-function resourceId(value, collection) {
-  if (!value.startsWith("urn:")) return value;
-  const invalid = () => new Error(`Expected a ${collection} resource URN ending in /${collection}/<id>.`);
-  const match = /^urn:1:[^:\s/]+:[^:\s/]+:(\/[^?#\s]+)$/.exec(value);
-  if (!match) throw invalid();
-  let segments;
-  try {
-    segments = match[1].slice(1).split("/").map(decodeURIComponent);
-  } catch {
-    throw invalid();
-  }
-  if (segments.length % 2 !== 0 || segments.some((segment) => !segment || segment === "." || segment === ".." || /[/\\\u0000-\u001f]/.test(segment)) || segments.at(-2) !== collection) {
-    throw invalid();
-  }
-  return segments.at(-1);
-}
-
-// lib/forms.ts
-var MAX_FORM_OPTIONS = 1e3;
-var formsPath = (...parts) => ["/forms", ...parts.map((part) => encodeURIComponent(part.trim()))].join("/");
-var formIdParam = (extra = {}) => ({
-  key: "formId",
-  label: "Form",
-  type: "string",
-  options: { source: "resolveFields" },
-  config: { allowCustom: true },
-  ...extra
-});
-var formOptions = (forms) => forms.map((form) => ({
-  published: Boolean(form.publishedVersion),
-  option: {
-    value: form.id,
-    label: form.name?.trim() || form.id,
-    description: form.publishedVersion ? form.id : `not published \xB7 ${form.id}`
-  }
-})).sort((a2, b2) => Number(b2.published) - Number(a2.published) || a2.option.label.localeCompare(b2.option.label)).slice(0, MAX_FORM_OPTIONS).map(({ option }) => option);
-var resolveFormFields = async (input, ctx) => {
-  if (!input.fields.includes("formId")) return { fields: {} };
-  try {
-    const client = new CohostClient(ctx);
-    const forms = [];
-    let cursor;
-    do {
-      const page = await client.request("/forms", { query: { cursor } });
-      forms.push(...page.forms);
-      cursor = page.nextCursor;
-    } while (cursor && forms.length < MAX_FORM_OPTIONS);
-    return { fields: { formId: { options: formOptions(forms) } } };
-  } catch (error) {
-    return { fields: { formId: { error: error instanceof Error ? error.message : String(error) } } };
-  }
-};
-var TARGETS = {
-  order: { label: "Order", prefix: "ord", collection: "orders" },
-  attendee: { label: "Attendee", prefix: "att", collection: "attendees" },
-  user: { label: "Person", prefix: "usr", collection: "users" },
-  event: { label: "Event", prefix: "evt", collection: "events" },
-  ticket: { label: "Ticket type", prefix: "off", collection: "tickets" },
-  organizer: { label: "Organizer", prefix: "org", collection: "organizers" },
-  channel: { label: "Sales channel", prefix: "chn", collection: "salesChannels" }
-};
-var ALL_TARGETS = Object.keys(TARGETS);
-var ANSWERING = ["order", "attendee", "user"];
-var targetParams = ({ types = ALL_TARGETS, required = true, hint = "" } = {}) => [
-  {
-    key: "targetType",
-    label: "Kind of target",
-    type: "select",
-    ...required ? { required: true } : {},
-    default: types[0],
-    options: types.map((value) => ({ value, label: TARGETS[value].label }))
-  },
-  {
-    key: "target",
-    label: "Target ID",
-    type: "string",
-    ...required ? { required: true } : {},
-    hint: [
-      hint,
-      "The ID from an earlier step, such as an order's id. A Cohost URN or an ID that already names its kind (ord_\u2026, att_\u2026) works too, and then the kind above is not used."
-    ].filter(Boolean).join(" ")
-  }
-];
-var PREFIXED = /^(evt|off|ord|att|org|chn|usr)_./;
-function targetOf(input, types = ALL_TARGETS) {
-  const value = input.target?.trim();
-  if (!value) return void 0;
-  const allowed = (type2) => {
-    if (!types.includes(type2)) {
-      throw new Error(`Target: must be one of ${types.map((t) => TARGETS[t].label.toLowerCase()).join(", ")}`);
-    }
-    return TARGETS[type2];
-  };
-  if (PREFIXED.test(value)) {
-    allowed(ALL_TARGETS.find((type2) => TARGETS[type2].prefix === value.slice(0, 3)));
-    return value;
-  }
-  if (value.startsWith("urn:")) {
-    const collection = value.split("/").at(-2);
-    const type2 = ALL_TARGETS.find((t) => TARGETS[t].collection === collection);
-    if (!type2) throw new Error(`Target: a form cannot be asked of ${value}`);
-    return `${allowed(type2).prefix}_${resourceId(value, TARGETS[type2].collection)}`;
-  }
-  const type = input.targetType || types[0];
-  if (!(type in TARGETS)) throw new Error(`Kind of target: unknown value ${type}`);
-  return `${allowed(type).prefix}_${value}`;
-}
-function requiredTarget(input, types) {
-  const target = targetOf(input, types);
-  if (!target) throw new Error("Target ID: required");
-  return target;
-}
-function withSubjectId(row) {
-  const subject = typeof row.subject === "string" ? row.subject : "";
-  const type = PREFIXED.test(subject) ? ALL_TARGETS.find((t) => TARGETS[t].prefix === subject.slice(0, 3)) : void 0;
-  return { ...row, subjectType: type ?? null, subjectId: type ? subject.slice(4) : null };
-}
-function instantOf(label, value) {
-  if (value === void 0 || value === null || value === "") return void 0;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) throw new Error(`${label}: not a date: ${JSON.stringify(value)}`);
-  return date.toISOString();
-}
-var EXPIRES_PARAM = {
-  key: "expiresInDays",
-  label: "Link works for (days)",
-  type: "number",
-  default: 30,
-  hint: "1 to 365.",
-  validation: { integer: true, min: 1, max: 365 }
-};
-function expiresAtOf(days) {
-  if (days === void 0 || days === null || days === "") return void 0;
-  const n2 = Number(days);
-  if (!Number.isInteger(n2) || n2 < 1 || n2 > 365) throw new Error("Link works for (days): must be a whole number from 1 to 365");
-  return new Date(Date.now() + n2 * 864e5 - 6e4).toISOString();
-}
-function objectOf(label, value) {
-  if (value === void 0 || value === null || value === "") return void 0;
-  let parsed = value;
-  if (typeof value === "string") {
-    try {
-      parsed = JSON.parse(value);
-    } catch {
-      throw new Error(`${label}: not valid JSON`);
-    }
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`${label}: must be a JSON object`);
-  return parsed;
-}
-var CONTENT_PARAMS = {
-  required: [
-    { key: "form", label: "Questions", type: "json", required: true, hint: 'JSON Schema of the answers, the `form` that Get Form returns. Needs "additionalProperties": false.' },
-    { key: "ui", label: "Layout", type: "json", required: true, hint: "JSON Forms UI schema, the `ui` that Get Form returns." }
-  ],
-  optional: [
-    { key: "title", label: "Title", type: "string", hint: "Shown to the people who answer." },
-    { key: "translations", label: "Translations", type: "json" },
-    { key: "documents", label: "Documents to sign", type: "json" }
-  ]
-};
-function contentOf(input) {
-  const form = objectOf("Questions", input.form);
-  const ui = objectOf("Layout", input.ui);
-  if (!form || !ui) throw new Error("Questions and Layout are both required");
-  return {
-    form,
-    ui,
-    title: input.title?.trim() || void 0,
-    translations: objectOf("Translations", input.translations),
-    documents: objectOf("Documents to sign", input.documents)
-  };
-}
-async function removeOnce(ctx, path, notFound) {
-  try {
-    await new CohostClient(ctx).request(path, { method: "DELETE" });
-    return { removed: true };
-  } catch (error) {
-    if (error instanceof CohostApiError && error.code === notFound) return { removed: false };
-    throw error;
-  }
-}
 
 // lib/payload.ts
-async function fetchObject(client, type, id, eventId) {
+async function fetchObject(client, type, id2, eventId2) {
   const enc = encodeURIComponent;
   switch (type) {
     case "event":
-      return { data: await client.request(`/events/${enc(id)}`) };
+      return { data: await client.request(`/events/${enc(id2)}`) };
     case "offering":
-      return { data: eventId ? await client.request(`/events/${enc(eventId)}/tickets/${enc(id)}`) : null };
+      return { data: eventId2 ? await client.request(`/events/${enc(eventId2)}/tickets/${enc(id2)}`) : null };
     case "attendee":
-      return { data: eventId ? await client.request(`/events/${enc(eventId)}/attendees/${enc(id)}`) : null };
+      return { data: eventId2 ? await client.request(`/events/${enc(eventId2)}/attendees/${enc(id2)}`) : null };
     case "order": {
-      const details = await client.request(`/orders/${enc(id)}`);
+      const details = await client.request(`/orders/${enc(id2)}`);
       const order = details && typeof details === "object" && "order" in details ? details.order : details;
       return { data: order ?? null, transactions: details?.transactions ?? [] };
     }
-    // Answers can be personal, so Cohost's event only names the submission.
+    // A response with its answers, which the webhook never carries.
     case "form":
-      return { data: withSubjectId(await client.request(`/forms/submissions/${enc(id)}`)) };
+      return { data: await client.request(`/forms/submissions/${enc(id2)}`) };
     default:
       return { data: null };
   }
@@ -1128,13 +839,13 @@ async function withObject(payload, ctx) {
   if (payload.data !== null) return payload;
   const { type, what } = actionParts(payload.action);
   const { data, transactions } = what === "deleted" ? { data: null, transactions: type === "order" ? [] : void 0 } : await fetchObject(new CohostClient(ctx), type, payload.id, payload.meta.eventId);
-  let eventId = payload.meta.eventId;
+  let eventId2 = payload.meta.eventId;
   const contextId = type === "order" ? data?.contextId : void 0;
-  if (!eventId && typeof contextId === "string" && contextId.startsWith("evt_")) eventId = contextId.slice(4);
+  if (!eventId2 && typeof contextId === "string" && contextId.startsWith("evt_")) eventId2 = contextId.slice(4);
   return {
     ...payload,
     data,
-    meta: { ...payload.meta, eventId, ...transactions ? { transactions } : {} }
+    meta: { ...payload.meta, eventId: eventId2, ...transactions ? { transactions } : {} }
   };
 }
 function toPayload(raw, ctx) {
@@ -1282,6 +993,79 @@ var ticketChanged = {
 };
 var ticket_changed_default = ticketChanged;
 
+// lib/resource-id.ts
+function resourceId(value, collection) {
+  if (!value.startsWith("urn:")) return value;
+  const invalid = () => new Error(`Expected a ${collection} resource URN ending in /${collection}/<id>.`);
+  const match = /^urn:1:[^:\s/]+:[^:\s/]+:(\/[^?#\s]+)$/.exec(value);
+  if (!match) throw invalid();
+  let segments;
+  try {
+    segments = match[1].slice(1).split("/").map(decodeURIComponent);
+  } catch {
+    throw invalid();
+  }
+  if (segments.length % 2 !== 0 || segments.some((segment) => !segment || segment === "." || segment === ".." || /[/\\\u0000-\u001f]/.test(segment)) || segments.at(-2) !== collection) {
+    throw invalid();
+  }
+  return segments.at(-1);
+}
+
+// lib/filters.ts
+var otherFiltersParam = {
+  key: "filters",
+  label: "Other Filters",
+  type: "json",
+  advanced: true,
+  hint: 'Any other filter the API takes, as JSON: {"name": "value"}. A field filled in above wins.'
+};
+var isUnset = (v) => v === void 0 || v === null || v === "" || Array.isArray(v) && v.length === 0;
+function jsonValue(label, value) {
+  if (typeof value !== "string") return value;
+  if (value.trim() === "") return void 0;
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new TypeError(`${label}: not valid JSON.`);
+  }
+}
+function jsonObject(label, value) {
+  const parsed = jsonValue(label, value);
+  if (isUnset(parsed)) return {};
+  if (typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError(`${label}: expected a JSON object.`);
+  return parsed;
+}
+function csv(value) {
+  if (isUnset(value)) return void 0;
+  const parts = (Array.isArray(value) ? value : String(value).split(",")).map((v) => String(v).trim()).filter(Boolean);
+  return parts.length ? parts.join(",") : void 0;
+}
+function dateText(label, value) {
+  if (typeof value !== "object" || value === null) return String(value).trim();
+  const { iso, utc: utc2 } = value;
+  const time = iso ?? utc2;
+  if (typeof time === "string" && time) return time.trim();
+  throw new TypeError(`${label}: expected a date, not an object. Pick the date inside it.`);
+}
+function utc(value, label = "Date") {
+  if (isUnset(value)) return void 0;
+  const text3 = dateText(label, value);
+  return /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(text3) ? `${text3.replace(" ", "T")}Z` : text3;
+}
+function eventContextIds(value) {
+  return csv(value)?.split(",").map((v) => resourceId(v, "events")).map((id2) => id2.startsWith("evt_") ? id2 : `evt_${id2}`).join(",");
+}
+function filterQuery(filters, named) {
+  const out2 = {};
+  for (const source of [jsonObject("Other Filters", filters), named]) {
+    for (const [key, value] of Object.entries(source)) {
+      if (isUnset(value)) continue;
+      out2[key] = Array.isArray(value) ? csv(value) : typeof value === "object" ? JSON.stringify(value) : value;
+    }
+  }
+  return out2;
+}
+
 // lib/channel-event.ts
 function fetchChannelEvent(ctx, ref) {
   return new CohostClient(ctx).request(`/events/${encodeURIComponent(ref.eventId)}`, {
@@ -1292,16 +1076,16 @@ function fetchChannelEvent(ctx, ref) {
 function isCohostNotFound(error) {
   return error instanceof CohostApiError && error.status === 404;
 }
-function fetchChannelEventTickets(ctx, ref) {
+function fetchChannelEventTickets(ctx, ref, filters) {
   return new CohostClient(ctx).request(`/events/${encodeURIComponent(ref.eventId)}/tickets`, {
-    query: { listingId: ref.listingId?.trim() },
+    query: filterQuery(filters, { listingId: ref.listingId?.trim() }),
     headers: { "x-cohost-channel-id": ref.channelId }
   });
 }
 function notShownOnChannel(ref) {
-  const listing = ref.listingId?.trim() && ref.listingId.trim() !== "primary" ? ` (listing ${ref.listingId.trim()})` : "";
+  const listing2 = ref.listingId?.trim() && ref.listingId.trim() !== "primary" ? ` (listing ${ref.listingId.trim()})` : "";
   return new Error(
-    `Event ${ref.eventId}${listing} is not shown on channel ${ref.channelId}: not listed there, hidden, or not live`
+    `Event ${ref.eventId}${listing2} is not shown on channel ${ref.channelId}: not listed there, hidden, or not live`
   );
 }
 
@@ -1323,11 +1107,11 @@ var channelIdParam = (extra = {}) => ({
 var channelOptions = (channels) => {
   const rows = Array.isArray(channels) ? channels : Array.isArray(channels?.results) ? channels.results : [];
   return rows.filter((c) => typeof c === "object" && c !== null && typeof c.id === "string").map((c) => {
-    const id = c.id;
-    const name = typeof c.name === "string" && c.name.trim() ? c.name.trim() : id;
+    const id2 = c.id;
+    const name = typeof c.name === "string" && c.name.trim() ? c.name.trim() : id2;
     const inactive = c.status === "inactive";
-    const detail = [typeof c.type === "string" ? c.type : "", inactive ? "inactive" : "", id].filter(Boolean);
-    return { option: { value: id, label: name, description: detail.join(" \xB7 ") }, inactive };
+    const detail = [typeof c.type === "string" ? c.type : "", inactive ? "inactive" : "", id2].filter(Boolean);
+    return { option: { value: id2, label: name, description: detail.join(" \xB7 ") }, inactive };
   }).sort((a2, b2) => Number(a2.inactive) - Number(b2.inactive) || a2.option.label.localeCompare(b2.option.label)).slice(0, MAX_CHANNEL_OPTIONS).map(({ option }) => option);
 };
 var resolveChannelFields = async (input, ctx) => {
@@ -1339,18 +1123,20 @@ var resolveChannelFields = async (input, ctx) => {
     return { fields: { channelId: { error: error instanceof Error ? error.message : String(error) } } };
   }
 };
-var channelPath = (channelId, ...rest) => ["/company/sales-channels", channelId, ...rest].map((part, i) => i === 0 ? part : encodeURIComponent(part.trim())).join("/");
+var channelPath = (channelId2, ...rest) => ["/company/sales-channels", channelId2, ...rest].map((part, i) => i === 0 ? part : encodeURIComponent(part.trim())).join("/");
 var DEFAULT_PRICING_PARAMS = [
   {
     key: "pricingFormulaId",
     label: "Default price formula ID",
     type: "string",
+    advanced: true,
     hint: "Optional. Prices your own events' listings on the channel that set no formula or markup of their own. Replaces the default markup."
   },
   {
     key: "pricingMarkupPercent",
     label: "Default markup %",
     type: "number",
+    advanced: true,
     hint: "Optional. Used when no default price formula is given; 0 means no default."
   }
 ];
@@ -1369,12 +1155,12 @@ var defaultPricingOf = (input) => {
 var ACTIONS3 = ["listed", "changed", "unlisted"];
 var DEFAULT_ACTIONS2 = ["listed", "changed", "unlisted"];
 function parseListingPath(resourcePath) {
-  const [channels, channelId, events, eventId, listings, listingId, ...rest] = resourcePath.split("/").filter(Boolean);
+  const [channels, channelId2, events, eventId2, listings, listingId, ...rest] = resourcePath.split("/").filter(Boolean);
   if (channels !== "channels" || events !== "events" || listings !== "listings" || rest.length > 0) return null;
-  if (!channelId || !eventId || !listingId) return null;
+  if (!channelId2 || !eventId2 || !listingId) return null;
   return {
-    channelId: decodeURIComponent(channelId),
-    eventId: decodeURIComponent(eventId),
+    channelId: decodeURIComponent(channelId2),
+    eventId: decodeURIComponent(eventId2),
     listingId: decodeURIComponent(listingId)
   };
 }
@@ -1411,14 +1197,14 @@ var channelEventChanged = {
   },
   async handleIngest({ raw, params }, ctx) {
     const ping = pingOf(raw);
-    const listing = parseListingPath(ping.context.resourcePath);
-    if (!listing) return [];
+    const listing2 = parseListingPath(ping.context.resourcePath);
+    if (!listing2) return [];
     const channelFilter = typeof params.channelId === "string" ? params.channelId.trim() : "";
-    if (channelFilter && channelFilter !== listing.channelId) return [];
+    if (channelFilter && channelFilter !== listing2.channelId) return [];
     let data = null;
     if (ping.action !== "channelEvent.unlisted") {
       try {
-        data = await fetchChannelEvent(ctx, listing);
+        data = await fetchChannelEvent(ctx, listing2);
       } catch (error) {
         if (!isCohostNotFound(error)) throw error;
       }
@@ -1427,17 +1213,17 @@ var channelEventChanged = {
       urn: ping.urn,
       action: ping.action,
       type: "channelEvent",
-      id: listing.eventId,
+      id: listing2.eventId,
       timestamp: ping.timestamp,
       data: data ?? null,
       meta: {
         changedFields: ping.data?.changedFields ?? [],
         companyId: ping.context.companyId,
-        eventId: listing.eventId,
+        eventId: listing2.eventId,
         resourcePath: ping.context.resourcePath,
         deliveryId: ping.id,
-        channelId: listing.channelId,
-        listingId: listing.listingId,
+        channelId: listing2.channelId,
+        listingId: listing2.listingId,
         properties: ping.data?.properties ?? {}
       }
     }];
@@ -1467,10 +1253,10 @@ function aggregatedMeta(agg) {
   return { count: agg.count, firstAt: agg.firstAt, lastAt: agg.lastAt, urns: agg.urns };
 }
 function eventIdOf(resourcePath) {
-  const [events, eventId] = resourcePath.split("/").filter(Boolean);
-  if (events !== "events" || !eventId) return null;
+  const [events, eventId2] = resourcePath.split("/").filter(Boolean);
+  if (events !== "events" || !eventId2) return null;
   try {
-    return decodeURIComponent(eventId);
+    return decodeURIComponent(eventId2);
   } catch {
     return null;
   }
@@ -1531,8 +1317,8 @@ var channelChanged = {
     return unsubscribeWebhook(ctx, state);
   },
   async handleIngest({ raw, params }, ctx) {
-    const channelId = typeof params.channelId === "string" ? params.channelId.trim() : "";
-    if (!channelId) throw new Error("channelId: required");
+    const channelId2 = typeof params.channelId === "string" ? params.channelId.trim() : "";
+    if (!channelId2) throw new Error("channelId: required");
     const ping = pingOf(raw);
     const change = ping.action.slice(ping.action.indexOf(".") + 1);
     if (ping.action.startsWith("channelEvent.")) {
@@ -1540,54 +1326,54 @@ var channelChanged = {
       const seen = /* @__PURE__ */ new Set();
       const listings = [];
       const add = (urn, resourcePath, latest) => {
-        const listing = resourcePath ? parseListingPath(resourcePath) : null;
-        if (!listing || !resourcePath || listing.channelId !== channelId) return;
-        const key = `${listing.eventId}/${listing.listingId}`;
+        const listing2 = resourcePath ? parseListingPath(resourcePath) : null;
+        if (!listing2 || !resourcePath || listing2.channelId !== channelId2) return;
+        const key = `${listing2.eventId}/${listing2.listingId}`;
         if (seen.has(key)) return;
         seen.add(key);
-        listings.push({ listing, urn, resourcePath, latest });
+        listings.push({ listing: listing2, urn, resourcePath, latest });
       };
       add(ping.urn, ping.context.resourcePath, true);
       for (const urn of ping.data?.aggregated?.urns ?? []) add(urn, resourcePathOfUrn(urn), false);
-      const out = [];
-      for (const { listing, urn, resourcePath, latest } of listings) {
+      const out2 = [];
+      for (const { listing: listing2, urn, resourcePath, latest } of listings) {
         let data = null;
         if (!latest || ping.action !== "channelEvent.unlisted") {
           try {
-            data = await fetchChannelEvent(ctx, listing);
+            data = await fetchChannelEvent(ctx, listing2);
           } catch (error) {
             if (!isCohostNotFound(error)) throw error;
           }
         }
-        out.push({
+        out2.push({
           urn,
           action: "event.change",
           type: "channelEvent",
-          id: listing.eventId,
+          id: listing2.eventId,
           timestamp: ping.timestamp,
           data: data ?? null,
           meta: {
             changedFields: ping.data?.changedFields ?? [],
             companyId: ping.context.companyId,
-            eventId: listing.eventId,
+            eventId: listing2.eventId,
             resourcePath,
             deliveryId: ping.id,
-            channelId,
+            channelId: channelId2,
             change: latest ? change : "changed",
-            listingId: listing.listingId,
+            listingId: listing2.listingId,
             properties: latest ? ping.data?.properties ?? {} : {},
             ...aggregated ? { aggregated } : {}
           }
         });
       }
-      return out;
+      return out2;
     }
     if (ping.action.startsWith("offering.")) {
-      const eventId = eventIdOf(ping.context.resourcePath);
-      if (!eventId) return [];
+      const eventId2 = eventIdOf(ping.context.resourcePath);
+      if (!eventId2) return [];
       let listed;
       try {
-        const rows = await new CohostClient(ctx).request(channelPath(channelId, "events", eventId, "listings"));
+        const rows = await new CohostClient(ctx).request(channelPath(channelId2, "events", eventId2, "listings"));
         listed = Array.isArray(rows) && rows.length > 0;
       } catch (error) {
         if (!isCohostNotFound(error)) throw error;
@@ -1600,8 +1386,8 @@ var channelChanged = {
         action: "ticket.change",
         meta: {
           ...payload.meta,
-          channelId,
-          eventId,
+          channelId: channelId2,
+          eventId: eventId2,
           change,
           ticketId: payload.id,
           ...ping.data?.aggregated ? { aggregated: aggregatedMeta(ping.data.aggregated) } : {}
@@ -1649,19 +1435,19 @@ var attendeeChanged = {
 };
 var attendee_changed_default = attendeeChanged;
 
-// triggers/form-submitted.ts
+// triggers/form-response-changed.ts
 var ACTIONS6 = ["submitted", "accepted", "changes_requested"];
 var DEFAULT_ACTIONS4 = ["submitted"];
-var formSubmitted = {
-  key: "form-submitted",
-  title: "Form Submitted",
-  description: "Fires when someone answers a Cohost form, and optionally when the answers are reviewed.",
+var formResponseChanged = {
+  key: "form-response-changed",
+  title: "Form Response Changed",
+  description: "Fires when a form is submitted, or its response is accepted or sent back for changes.",
   params: [
     {
       key: "actions",
       label: "Actions",
       type: "multiselect",
-      hint: "Leave empty for submitted.",
+      hint: "Leave empty for Submitted only.",
       default: [...DEFAULT_ACTIONS4],
       options: [
         { value: "submitted", label: "Submitted" },
@@ -1670,11 +1456,11 @@ var formSubmitted = {
       ]
     }
   ],
-  output: FORM_SUBMITTED_OUTPUT,
-  sample: FORM_SUBMITTED_SAMPLE,
+  output: FORM_RESPONSE_CHANGED_OUTPUT,
+  sample: FORM_RESPONSE_CHANGED_SAMPLE,
   async onSubscribe({ params, callbackUrl }, ctx) {
     const events = pickValues("actions", params.actions, ACTIONS6, DEFAULT_ACTIONS4).map((a2) => `form.${a2}`);
-    return subscribeWebhook(ctx, "w6w: form submitted", callbackUrl, events);
+    return subscribeWebhook(ctx, "w6w: form response changed", callbackUrl, events);
   },
   onUnsubscribe({ state }, ctx) {
     return unsubscribeWebhook(ctx, state);
@@ -1683,7 +1469,7 @@ var formSubmitted = {
   handleIngest: fetchOnDispatch.handleIngest,
   parseOutput: fetchOnDispatch.parseOutput
 };
-var form_submitted_default = formSubmitted;
+var form_response_changed_default = formResponseChanged;
 
 // triggers/object-changed.ts
 var EVENTS = {
@@ -1754,6 +1540,14 @@ var objectChanged = {
 var object_changed_default = objectChanged;
 
 // lib/params.ts
+function withEmptyOption(action) {
+  return {
+    ...action,
+    params: action.params?.map(
+      (p) => p.type === "select" && !p.required && p.default === void 0 && Array.isArray(p.options) ? { ...p, options: [{ value: "", label: "Not set" }, ...p.options] } : p
+    )
+  };
+}
 var companyIdParam = (hint) => {
   const param = {
     key: "companyId",
@@ -1771,6 +1565,7 @@ var paginationParams = [
     key: "page",
     label: "Page",
     type: "number",
+    row: "page",
     hint: "1-based page number.",
     validation: { integer: true, min: 1 }
   },
@@ -1778,7 +1573,8 @@ var paginationParams = [
     key: "size",
     label: "Page Size",
     type: "number",
-    hint: "Results per page.",
+    row: "page",
+    hint: "Results per page, up to 100.",
     validation: { integer: true, min: 1 }
   }
 ];
@@ -1787,6 +1583,16 @@ var paginationQuery = (input) => ({
   page: input.page,
   size: input.size ?? (input.page === void 0 ? void 0 : DEFAULT_PAGE_SIZE)
 });
+var EVENT_STATUS_OPTIONS = [
+  "draft",
+  "queued",
+  "live",
+  "started",
+  "ended",
+  "completed",
+  "canceled",
+  "archived"
+].map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
 var paginatedOutput = (label) => [
   { key: "results", type: "array", label },
   { key: "pagination.page", type: "number", label: "Page" },
@@ -1852,32 +1658,256 @@ var organizerOutput = [
   { key: "settings", type: "object", label: "Settings" }
 ];
 
+// lib/target.ts
+var PREFIX_BY_COLLECTION = {
+  events: "evt",
+  tickets: "off",
+  offerings: "off",
+  orders: "ord",
+  attendees: "att",
+  users: "usr",
+  organizers: "org",
+  "sales-channels": "chn",
+  channels: "chn"
+};
+var TARGET_HINT = "Prefixed ID or URN: evt_ event, off_ ticket, ord_ order, att_ attendee, usr_ person, org_ organizer, chn_ sales channel.";
+function targetId(value) {
+  const text3 = String(value).trim();
+  if (!text3.startsWith("urn:")) return text3;
+  const segments = text3.slice(text3.indexOf(":/") + 2).split("/").filter(Boolean).map(decodeURIComponent);
+  const prefix = PREFIX_BY_COLLECTION[segments.at(-2) ?? ""];
+  if (!prefix) throw new TypeError(`${text3} is not something a form or waitlist can be attached to.`);
+  return `${prefix}_${segments.at(-1)}`;
+}
+
+// lib/endpoint.ts
+var otherFieldsParam = {
+  key: "fields",
+  label: "Other Fields",
+  type: "json",
+  advanced: true,
+  hint: "Any other field the API takes, as a JSON object; null clears a field. A field filled in above wins."
+};
+function wireValue(param, value) {
+  if (value === void 0 || value === null || value === "") return void 0;
+  if (param.format === "target") return targetId(value);
+  if (param.format === "targets") return csv(value)?.split(",").map(targetId);
+  if (param.format === "list") return csv(value)?.split(",");
+  if (param.format === "eventContext") return eventContextIds(value);
+  if (param.format === "csv") {
+    return csv(value)?.split(",").map((v) => param.collection ? resourceId(v, param.collection) : v).join(",");
+  }
+  if (param.type === "json") return jsonValue(param.label, value);
+  if (param.format === "eventTime") return dateText(param.label, value).replace(" ", "T");
+  if (param.type === "datetime") return utc(value, param.label);
+  if (param.format === "amount") {
+    const amount = String(value).trim();
+    if (/^[a-z]{3},\d+$/i.test(amount) || amount && Number.isFinite(Number(amount))) return amount;
+    throw new TypeError(`${param.label}: expected an amount such as 500, or USD,50000 in cents.`);
+  }
+  if (param.type === "multiselect") return csv(value)?.split(",");
+  if (param.type === "number") {
+    const number2 = Number(value);
+    if (!Number.isFinite(number2)) throw new TypeError(`${param.label}: expected a number.`);
+    return number2;
+  }
+  if (param.type === "boolean") return value === true || value === "true";
+  return typeof value === "string" ? value.trim() : value;
+}
+function toParam({ in: _in, as: _as, collection: _collection, format: _format, ...param }) {
+  return param;
+}
+var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function endpoint(spec) {
+  const space = spec.endpoint.indexOf(" ");
+  const method = spec.endpoint.slice(0, space);
+  const template = spec.endpoint.slice(space + 1);
+  const params = spec.params ?? [];
+  const pathKeys = [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+  const isRead = method === "GET";
+  const isList = spec.list !== void 0;
+  for (const key of pathKeys) {
+    if (!params.some((p) => p.key === key && p.required)) throw new Error(`${spec.key}: {${key}} needs a required param`);
+  }
+  const action = {
+    key: spec.key,
+    type: isRead ? "read" : "perform",
+    resource: spec.resource,
+    title: spec.title,
+    description: spec.description,
+    ...isRead ? {} : { idempotent: spec.idempotent ?? method !== "POST" },
+    params: [
+      ...params.map(toParam),
+      ...isList ? [otherFiltersParam] : [],
+      ...spec.otherFields ? [otherFieldsParam] : []
+    ],
+    output: spec.output,
+    ...params.some((p) => p.key === "channelId") ? { resolveFields: resolveChannelFields } : {},
+    async execute(input, ctx) {
+      const query = { ...spec.query };
+      let body = spec.otherFields ? jsonObject("Other Fields", input.fields) : {};
+      let hasBody = !isRead && method !== "DELETE";
+      const path = template.replace(/\{(\w+)\}/g, (_, key) => {
+        const param = params.find((p) => p.key === key);
+        const id2 = String(input[key] ?? "").trim();
+        if (!id2) throw new TypeError(`${param.label} is required.`);
+        return encodeURIComponent(param.collection ? resourceId(id2, param.collection) : id2);
+      });
+      for (const param of params) {
+        if (pathKeys.includes(param.key)) continue;
+        let raw = input[param.key];
+        if (param.key === "size" && input.page && !raw) raw = DEFAULT_PAGE_SIZE;
+        if (param.collection && !param.format && typeof raw === "string" && raw) {
+          raw = resourceId(raw.trim(), param.collection);
+        }
+        const value = wireValue(param, raw);
+        if (value === void 0) {
+          if (param.required) throw new TypeError(`${param.label} is required.`);
+          continue;
+        }
+        if (param.in === "query" || isRead && param.in !== "body") query[param.as ?? param.key] = value;
+        else {
+          body[param.as ?? param.key] = value;
+          hasBody = true;
+        }
+      }
+      const client = new CohostClient(ctx);
+      if (spec.replaces) {
+        const stored = await client.request(path);
+        if (!isObject(stored)) throw new Error(`${path} was not found.`);
+        body = { ...stored, ...body };
+      }
+      ctx.log("info", `${method} ${path}`);
+      let result = await client.request(path, {
+        method,
+        query: filterQuery(isList ? input.filters : void 0, query),
+        ...hasBody ? { body: spec.shape ? spec.shape(body) : body } : {}
+      });
+      if (isObject(result) && result.status === "ok" && Object.keys(result).length === 1) result = null;
+      if (Array.isArray(result)) return { results: result };
+      if (isList && isObject(result)) {
+        if (!spec.list || spec.list === "results") return result;
+        const { [spec.list]: results, ...rest } = result;
+        return { results: results ?? [], ...rest };
+      }
+      const deleted = { deleted: true, ...template.endsWith("}") ? { id: decodeURIComponent(path.split("/").at(-1)) } : {} };
+      if (result === void 0 || result === null) {
+        if (method !== "DELETE") return isRead ? null : { success: true };
+        return deleted;
+      }
+      if (!isObject(result)) return { result };
+      for (const key of spec.omit ?? []) delete result[key];
+      return spec.output.some((f) => f.key === "deleted") ? { ...deleted, ...result } : result;
+    }
+  };
+  return action;
+}
+var of = (type) => (key, label, extra = {}) => ({
+  key,
+  label,
+  type,
+  ...extra
+});
+var text = of("string");
+var longText = of("text");
+var number = of("number");
+var integer = (key, label, extra = {}) => number(key, label, { validation: { integer: true, min: 0 }, ...extra });
+var flag = of("boolean");
+var datetime = of("datetime");
+var json = of("json");
+var id = (key, label, extra = {}) => text(key, label, { required: true, ...extra });
+var optionsOf = (values) => values.map((v) => {
+  if (typeof v !== "string") return { value: v[0], label: v[1] };
+  const words = v.replace(/[_-]/g, " ");
+  return { value: v, label: words[0].toUpperCase() + words.slice(1) };
+});
+var select = (key, label, values, extra = {}) => ({
+  key,
+  label,
+  type: "select",
+  options: optionsOf(values),
+  ...extra
+});
+var multi = (key, label, values, extra = {}) => ({
+  key,
+  label,
+  type: "multiselect",
+  options: optionsOf(values),
+  config: { valueFormat: "csv" },
+  ...extra
+});
+var eventId = id("event", "Event", { collection: "events" });
+var orderId = id("order", "Order (ID or URN)", { collection: "orders" });
+var channelId = channelIdParam({ required: true });
+var ticketId = id("ticket", "Ticket", { collection: "tickets" });
+var direction = (row) => select("order", "Order", [["asc", "Ascending"], ["desc", "Descending"]], { row, advanced: true });
+var dateRange = (from2, to2, extra = {}) => [
+  datetime(from2, "From", { row: "dates", hint: "On or after. UTC unless it names a zone.", ...extra }),
+  datetime(to2, "To", { row: "dates", hint: "Before this time.", ...extra })
+];
+var pages = paginationParams;
+var limitOffset = (max) => [
+  integer("limit", "Limit", { row: "page", hint: `Up to ${max}.`, validation: { integer: true, min: 1, max } }),
+  integer("offset", "Offset", { row: "page", hint: "How many to skip." })
+];
+var cursor = text("cursor", "Cursor", { hint: "nextCursor from the previous page. Empty for the first page." });
+var field = (type) => (key, label) => ({ key, type, label });
+var out = {
+  s: field("string"),
+  n: field("number"),
+  b: field("boolean"),
+  o: field("object"),
+  a: field("array"),
+  results: (label, items) => ({
+    key: "results",
+    type: "array",
+    label,
+    ...items ? { items } : {}
+  }),
+  nextCursor: { key: "nextCursor", type: "string", label: "Next cursor (null on the last page)" },
+  pagination: [
+    { key: "pagination.page", type: "number", label: "Page" },
+    { key: "pagination.size", type: "number", label: "Page Size" },
+    { key: "pagination.total", type: "number", label: "Total" }
+  ],
+  deleted: [
+    { key: "deleted", type: "boolean", label: "Deleted" },
+    { key: "id", type: "string", label: "ID" }
+  ],
+  success: [{ key: "success", type: "boolean", label: "Success" }]
+};
+
 // actions/list-events.ts
-var listEvents = {
+var [startFrom, startTo] = dateRange("startFrom", "startTo", { format: "eventTime" });
+var list_events_default = endpoint({
   key: "list-events",
-  type: "read",
   resource: "event",
   title: "List Events",
-  description: "List Cohost events, paginated.",
+  description: "List Cohost events, filtered by status, start date, form, tag, organizer, channel or place.",
+  endpoint: "GET /events",
   params: [
-    ...paginationParams,
-    {
-      key: "filters",
-      label: "Filters",
-      type: "json",
-      hint: "Optional key/value object appended to the query string."
-    }
+    multi("status", "Status", [], { options: EVENT_STATUS_OPTIONS, hint: "Leave empty for live and ended events." }),
+    { ...startFrom, label: "Starts After", hint: "On or after this time, in the event's own timezone." },
+    { ...startTo, label: "Starts Before", hint: "Before this time." },
+    text("tags", "Tags", { hint: "Comma-separated." }),
+    ...pages,
+    text("form", "Has Form", { as: "formId", advanced: true, hint: "Only events asking for this form, on the event or one of its tickets." }),
+    text("activeAt", "Runs On Date", { advanced: true, hint: "YYYY-MM-DD. Only events running that day." }),
+    text("organizerId", "Organizer ID", { advanced: true, row: "owner", collection: "organizers" }),
+    text("salesChannelId", "Sales Channel ID", { advanced: true, row: "owner", hint: "Only events listed on this channel." }),
+    select("managedBy", "Managed By", [["own", "Your company"], ["partners", "Partners"], ["all", "Everyone"]], { advanced: true }),
+    select("orderBy", "Order By", ["start", "end", "name", ["distance", "Distance (needs Near)"]], { advanced: true, row: "sort" }),
+    direction("sort"),
+    text("near", "Near", { advanced: true, hint: "Latitude and longitude, e.g. 40.7128,-74.0060." }),
+    number("minDistance", "Minimum Distance", { advanced: true, row: "distance", hint: "Needs Near." }),
+    number("maxDistance", "Maximum Distance", { advanced: true, row: "distance", hint: "Needs Near." }),
+    select("unit", "Unit", [["mi", "Miles"], ["km", "Kilometers"], ["m", "Meters"]], { advanced: true, row: "distance" }),
+    multi("expand", "Expand", ["description", "organizer"], { advanced: true, hint: "Extra parts to include on each event." }),
+    select("mode", "View", [["profile", "Public profile"], ["edit", "Full, as in the editor"]], { advanced: true })
   ],
-  output: paginatedOutput("Events"),
-  async execute(input, ctx) {
-    ctx.log("info", "listing events", { page: input.page, size: input.size });
-    const client = new CohostClient(ctx);
-    return client.request("/events", {
-      query: { ...input.filters, ...paginationQuery(input) }
-    });
-  }
-};
-var list_events_default = listEvents;
+  list: "results",
+  output: paginatedOutput("Events")
+});
 
 // actions/get-event.ts
 var getEvent = {
@@ -1887,7 +1917,7 @@ var getEvent = {
   title: "Get Event",
   description: "Fetch a Cohost event by id or URN.",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true }
+    { key: "event", label: "Event", type: "string", required: true }
   ],
   output: eventOutput,
   async execute(input, ctx) {
@@ -1909,7 +1939,8 @@ var searchEvents = {
   description: "Search Cohost events by text, paginated.",
   params: [
     { key: "q", label: "Query", type: "string", required: true, hint: "Free-text search term." },
-    ...paginationParams
+    ...paginationParams,
+    otherFiltersParam
   ],
   output: paginatedOutput("Events"),
   async execute(input, ctx) {
@@ -1918,7 +1949,7 @@ var searchEvents = {
     const limit = Math.min(size, MAX_SIZE);
     const client = new CohostClient(ctx);
     const res = await client.request("/search", {
-      query: { q: input.q, types: "event", limit, offset: (page - 1) * limit }
+      query: filterQuery(input.filters, { q: input.q, types: "event", limit, offset: (page - 1) * limit })
     });
     return {
       results: res.results.map(({ entityId, id: _indexRowId, ...hit }) => ({ ...hit, id: entityId })),
@@ -1967,7 +1998,7 @@ var updateEvent = {
   description: "Partially update a Cohost event.",
   idempotent: true,
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "patch",
       label: "Changes",
@@ -1997,7 +2028,7 @@ var getEventBlocks = {
   title: "Get Event Content Blocks",
   description: "Fetch the content blocks of a Cohost event, in display order.",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true }
+    { key: "event", label: "Event", type: "string", required: true }
   ],
   output: [{ key: "blocks", type: "array", label: "Content Blocks" }],
   async execute(input, ctx) {
@@ -2009,32 +2040,20 @@ var getEventBlocks = {
 var get_event_blocks_default = getEventBlocks;
 
 // actions/list-event-attendees.ts
-var listEventAttendees = {
+var list_event_attendees_default = endpoint({
   key: "list-event-attendees",
-  type: "read",
   resource: "attendee",
   title: "List Event Attendees",
   description: "List attendees on a Cohost event, paginated. Requires authentication.",
+  endpoint: "GET /events/{event}/attendees",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
-    ...paginationParams,
-    {
-      key: "filters",
-      label: "Filters",
-      type: "json",
-      hint: "Optional key/value object appended to the query string."
-    }
+    eventId,
+    text("orderId", "Order", { collection: "orders", hint: "Order ID or URN. Only this order's attendees." }),
+    ...pages
   ],
-  output: paginatedOutput("Attendees"),
-  async execute(input, ctx) {
-    ctx.log("info", "listing event attendees", { event: input.event });
-    const client = new CohostClient(ctx);
-    return client.request(`/events/${encodeURIComponent(resourceId(input.event, "events"))}/attendees`, {
-      query: { ...input.filters, ...paginationQuery(input) }
-    });
-  }
-};
-var list_event_attendees_default = listEventAttendees;
+  list: "results",
+  output: paginatedOutput("Attendees")
+});
 
 // actions/get-event-attendee.ts
 var getEventAttendee = {
@@ -2044,7 +2063,7 @@ var getEventAttendee = {
   title: "Get Event Attendee",
   description: "Fetch one attendee on a Cohost event by id or URN.",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     { key: "attendee", label: "Attendee (ID or URN)", type: "string", required: true }
   ],
   output: ATTENDEE_OUTPUT,
@@ -2059,26 +2078,28 @@ var getEventAttendee = {
 var get_event_attendee_default = getEventAttendee;
 
 // actions/list-event-tickets.ts
-var listEventTickets = {
+var list_event_tickets_default = endpoint({
   key: "list-event-tickets",
-  type: "read",
   resource: "ticket",
   title: "List Event Tickets",
   description: "List the ticket types on a Cohost event.",
+  endpoint: "GET /events/{event}/tickets",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true }
+    eventId,
+    multi("status", "Status", [
+      "live",
+      "hidden",
+      ["sold-out", "Sold out"],
+      "unavailable",
+      "draft",
+      "archived",
+      "deleted",
+      ["all", "Every status"]
+    ], { hint: "Leave empty for live tickets only." })
   ],
-  output: [{ key: "results", type: "array", label: "Tickets" }],
-  async execute(input, ctx) {
-    ctx.log("info", "listing event tickets", { event: input.event });
-    const client = new CohostClient(ctx);
-    const results = await client.request(
-      `/events/${encodeURIComponent(resourceId(input.event, "events"))}/tickets`
-    );
-    return { results };
-  }
-};
-var list_event_tickets_default = listEventTickets;
+  list: "",
+  output: [out.results("Tickets")]
+});
 
 // actions/get-event-ticket.ts
 var getEventTicket = {
@@ -2088,8 +2109,8 @@ var getEventTicket = {
   title: "Get Event Ticket",
   description: "Fetch one ticket type on a Cohost event by id or URN.",
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
-    { key: "ticket", label: "Ticket (ID or URN)", type: "string", required: true }
+    { key: "event", label: "Event", type: "string", required: true },
+    { key: "ticket", label: "Ticket", type: "string", required: true }
   ],
   output: ticketOutput,
   async execute(input, ctx) {
@@ -2111,7 +2132,7 @@ var createEventTickets = {
   description: "Create one or more ticket types on a Cohost event.",
   idempotent: false,
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "tickets",
       label: "Ticket(s)",
@@ -2143,8 +2164,8 @@ var updateEventTicket = {
   description: "Partially update a ticket type on a Cohost event.",
   idempotent: true,
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
-    { key: "ticket", label: "Ticket ID", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
+    { key: "ticket", label: "Ticket", type: "string", required: true },
     {
       key: "patch",
       label: "Changes",
@@ -2176,7 +2197,7 @@ var setChannelListingProperties = {
   idempotent: true,
   params: [
     channelIdParam({ required: true }),
-    { key: "eventId", label: "Event ID", type: "string", required: true },
+    { key: "eventId", label: "Event", type: "string", required: true },
     {
       key: "properties",
       label: "Properties",
@@ -2235,7 +2256,7 @@ var assignPriceFormula = {
   idempotent: true,
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "formulaId",
       label: "Formula ID",
@@ -2267,12 +2288,12 @@ var assignPriceFormula = {
   ],
   resolveFields: resolveChannelFields,
   async execute(input, ctx) {
-    const eventId = resourceId(input.event.trim(), "events");
-    const channelId = input.channelId.trim();
+    const eventId2 = resourceId(input.event.trim(), "events");
+    const channelId2 = input.channelId.trim();
     const listingId = input.listingId?.trim() || "primary";
     const formulaId = input.formulaId?.trim() || void 0;
     const tickets = ticketIds(input.tickets);
-    const path = `/events/${encodeURIComponent(eventId)}/channels/${encodeURIComponent(channelId)}/customization`;
+    const path = `/events/${encodeURIComponent(eventId2)}/channels/${encodeURIComponent(channelId2)}/customization`;
     const query = listingId === "primary" ? void 0 : { listingId };
     const client = new CohostClient(ctx);
     const view = await client.request(path, { query });
@@ -2284,22 +2305,22 @@ var assignPriceFormula = {
       if (formulaId) pricing.formulaId = formulaId;
       else delete pricing.formulaId;
     } else {
-      for (const ticketId of tickets) {
+      for (const ticketId2 of tickets) {
         if (formulaId) {
-          formulas[ticketId] = formulaId;
-          delete prices[ticketId];
+          formulas[ticketId2] = formulaId;
+          delete prices[ticketId2];
         } else {
-          delete formulas[ticketId];
+          delete formulas[ticketId2];
         }
       }
     }
-    ctx.log("info", "assigning price formula", { eventId, channelId, listingId, formulaId, tickets: tickets.length });
+    ctx.log("info", "assigning price formula", { eventId: eventId2, channelId: channelId2, listingId, formulaId, tickets: tickets.length });
     const saved = await client.request(path, {
       method: "PUT",
       query,
       body: { customization: { ...current, fees: current.fees ?? [], pricing: { ...pricing, prices, formulas } } }
     });
-    return { eventId, channelId, listingId: saved.listingId ?? listingId, pricing: saved.customization?.pricing ?? null };
+    return { eventId: eventId2, channelId: channelId2, listingId: saved.listingId ?? listingId, pricing: saved.customization?.pricing ?? null };
   }
 };
 var assign_price_formula_default = assignPriceFormula;
@@ -2467,22 +2488,15 @@ var getPriceFormula = {
 var get_price_formula_default = getPriceFormula;
 
 // actions/list-price-formulas.ts
-var OUTPUT = [{ key: "results", type: "array", label: "Price formulas", items: PRICE_FORMULA_OUTPUT }];
-var listPriceFormulas = {
+var list_price_formulas_default = endpoint({
   key: "list-price-formulas",
-  type: "read",
   resource: "price-formula",
   title: "List Price Formulas",
   description: "List your company's price formulas, with how many events, listings and tickets use each.",
-  params: [],
-  output: OUTPUT,
-  async execute(_input, ctx) {
-    ctx.log("info", "listing price formulas");
-    const results = await new CohostClient(ctx).request(formulaPath());
-    return { results: results ?? [] };
-  }
-};
-var list_price_formulas_default = listPriceFormulas;
+  endpoint: "GET /company/price-formulas",
+  list: "",
+  output: [out.results("Price formulas", PRICE_FORMULA_OUTPUT)]
+});
 
 // actions/update-price-formula.ts
 var given = (value) => value !== void 0 && value !== null && value !== "";
@@ -2568,13 +2582,13 @@ var updatePriceFormula = {
 var update_price_formula_default = updatePriceFormula;
 
 // actions/list-channels.ts
-var OUTPUT2 = [{ key: "results", type: "array", label: "Channels", items: CHANNEL_OUTPUT }];
+var OUTPUT = [{ key: "results", type: "array", label: "Channels", items: CHANNEL_OUTPUT }];
 var listChannels = {
   key: "list-channels",
   type: "read",
   resource: "channel",
   title: "List Channels",
-  description: "List the sales channels your company owns.",
+  description: "List the sales channels your company owns, or the marketplace's.",
   params: [
     {
       key: "type",
@@ -2582,13 +2596,15 @@ var listChannels = {
       type: "select",
       options: CHANNEL_TYPE_OPTIONS,
       hint: "Optional. Only channels of this type."
-    }
+    },
+    { key: "isPublic", label: "Marketplace Channels", type: "boolean", hint: "List other companies' public channels you can apply to, instead of your own." },
+    otherFiltersParam
   ],
-  output: OUTPUT2,
+  output: OUTPUT,
   async execute(input, ctx) {
     ctx.log("info", "listing channels", { type: input.type });
     const results = await new CohostClient(ctx).request("/company/sales-channels", {
-      query: { type: input.type }
+      query: filterQuery(input.filters, { type: input.type, isPublic: input.isPublic === true ? true : void 0 })
     });
     return { results };
   }
@@ -2636,19 +2652,20 @@ var createChannel = {
       key: "fields",
       label: "Other fields",
       type: "json",
+      advanced: true,
       hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true, "allowBulkListings": true } }.'
     }
   ],
   output: CHANNEL_OUTPUT,
   async execute(input, ctx) {
     const extra = input.fields && typeof input.fields === "object" && !Array.isArray(input.fields) ? input.fields : {};
-    const channel = { ...extra, name: input.name.trim(), type: input.type };
-    if (input.description?.trim()) channel.description = input.description.trim();
-    if (input.isPublic !== void 0) channel.isPublic = input.isPublic;
+    const channel2 = { filters: {}, ...extra, name: input.name.trim(), type: input.type };
+    if (input.description?.trim()) channel2.description = input.description.trim();
+    if (input.isPublic !== void 0) channel2.isPublic = input.isPublic;
     const pricing = defaultPricingOf(input);
-    if (pricing) channel.pricing = pricing;
-    ctx.log("info", "creating channel", { name: channel.name, type: channel.type });
-    return new CohostClient(ctx).request("/company/sales-channels", { method: "POST", body: { channel } });
+    if (pricing) channel2.pricing = pricing;
+    ctx.log("info", "creating channel", { name: channel2.name, type: channel2.type });
+    return new CohostClient(ctx).request("/company/sales-channels", { method: "POST", body: { channel: channel2 } });
   }
 };
 var create_channel_default = createChannel;
@@ -2685,12 +2702,14 @@ var updateChannel = {
       key: "clearPricing",
       label: "Clear the default pricing",
       type: "boolean",
+      advanced: true,
       hint: "Drop the channel's default price formula or markup: its listings price at the event's own prices again."
     },
     {
       key: "changes",
       label: "Other changes",
       type: "json",
+      advanced: true,
       hint: 'Optional. Any other channel fields, e.g. { "tags": ["nightlife"], "listingOptions": { "allowFees": true, "allowBulkListings": true } }.'
     }
   ],
@@ -2698,16 +2717,16 @@ var updateChannel = {
   resolveFields: resolveChannelFields,
   async execute(input, ctx) {
     const extra = input.changes && typeof input.changes === "object" && !Array.isArray(input.changes) ? input.changes : {};
-    const channel = { ...extra };
-    if (input.name?.trim()) channel.name = input.name.trim();
-    if (input.description !== void 0 && input.description !== "") channel.description = input.description;
-    if (input.status) channel.status = input.status;
-    if (input.isPublic !== void 0) channel.isPublic = input.isPublic;
+    const channel2 = { ...extra };
+    if (input.name?.trim()) channel2.name = input.name.trim();
+    if (input.description !== void 0 && input.description !== "") channel2.description = input.description;
+    if (input.status) channel2.status = input.status;
+    if (input.isPublic !== void 0) channel2.isPublic = input.isPublic;
     const pricing = input.clearPricing ? null : defaultPricingOf(input);
-    if (pricing !== void 0) channel.pricing = pricing;
-    if (Object.keys(channel).length === 0) throw new Error("Nothing to change: fill in at least one field");
-    ctx.log("info", "updating channel", { channelId: input.channelId, fields: Object.keys(channel) });
-    return new CohostClient(ctx).request(channelPath(input.channelId), { method: "PUT", body: { channel } });
+    if (pricing !== void 0) channel2.pricing = pricing;
+    if (Object.keys(channel2).length === 0) throw new Error("Nothing to change: fill in at least one field");
+    ctx.log("info", "updating channel", { channelId: input.channelId, fields: Object.keys(channel2) });
+    return new CohostClient(ctx).request(channelPath(input.channelId), { method: "PUT", body: { channel: channel2 } });
   }
 };
 var update_channel_default = updateChannel;
@@ -2735,7 +2754,7 @@ var deleteChannel = {
 var delete_channel_default = deleteChannel;
 
 // actions/list-channel-events.ts
-var OUTPUT3 = [
+var OUTPUT2 = [
   { key: "results", type: "array", label: "Events on the channel", items: CHANNEL_LISTED_EVENT_OUTPUT },
   { key: "total", type: "number", label: "Total events on the channel" }
 ];
@@ -2747,7 +2766,14 @@ var listChannelEvents = {
   description: "List the events listed on one of your sales channels.",
   params: [
     channelIdParam({ required: true }),
-    { key: "status", label: "Event status", type: "string", hint: "Optional, comma-separated, e.g. live,ended." },
+    {
+      key: "status",
+      label: "Event status",
+      type: "multiselect",
+      config: { valueFormat: "csv" },
+      options: EVENT_STATUS_OPTIONS,
+      hint: "Leave empty for every status."
+    },
     {
       key: "activeAt",
       label: "Runs on date",
@@ -2758,6 +2784,8 @@ var listChannelEvents = {
       key: "orderBy",
       label: "Order by",
       type: "select",
+      row: "sort",
+      advanced: true,
       options: [
         { value: "start", label: "Start date" },
         { value: "priority", label: "Listing priority" }
@@ -2767,29 +2795,32 @@ var listChannelEvents = {
       key: "order",
       label: "Order",
       type: "select",
+      row: "sort",
+      advanced: true,
       options: [
         { value: "asc", label: "Ascending" },
         { value: "desc", label: "Descending" }
       ]
     },
-    { key: "limit", label: "Page size", type: "number", default: 20, hint: "1 to 100." },
-    { key: "offset", label: "Offset", type: "number", default: 0 }
+    { key: "limit", label: "Page size", type: "number", row: "page", default: 20, hint: "1 to 100." },
+    { key: "offset", label: "Offset", type: "number", row: "page", default: 0 },
+    otherFiltersParam
   ],
-  output: OUTPUT3,
+  output: OUTPUT2,
   resolveFields: resolveChannelFields,
   async execute(input, ctx) {
     ctx.log("info", "listing channel events", { channelId: input.channelId });
     const page = await new CohostClient(ctx).request(
       channelPath(input.channelId, "events"),
       {
-        query: {
-          status: input.status?.replace(/\s+/g, ""),
+        query: filterQuery(input.filters, {
+          status: csv(input.status),
           activeAt: input.activeAt?.trim(),
           orderBy: input.orderBy,
           order: input.order,
           limit: input.limit,
           offset: input.offset
-        }
+        })
       }
     );
     return { results: page.items ?? [], total: page.total ?? 0 };
@@ -2798,7 +2829,7 @@ var listChannelEvents = {
 var list_channel_events_default = listChannelEvents;
 
 // actions/list-channel-event-listings.ts
-var OUTPUT4 = [{ key: "results", type: "array", label: "Listings", items: CHANNEL_LISTING_OUTPUT }];
+var OUTPUT3 = [{ key: "results", type: "array", label: "Listings", items: CHANNEL_LISTING_OUTPUT }];
 var listChannelEventListings = {
   key: "list-channel-event-listings",
   type: "read",
@@ -2807,15 +2838,17 @@ var listChannelEventListings = {
   description: "List an event's listings on one of your sales channels, with the properties your channel keeps on each.",
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true }
+    { key: "event", label: "Event", type: "string", required: true },
+    otherFiltersParam
   ],
-  output: OUTPUT4,
+  output: OUTPUT3,
   resolveFields: resolveChannelFields,
   async execute(input, ctx) {
-    const eventId = resourceId(input.event, "events");
-    ctx.log("info", "listing channel event listings", { channelId: input.channelId, eventId });
+    const eventId2 = resourceId(input.event, "events");
+    ctx.log("info", "listing channel event listings", { channelId: input.channelId, eventId: eventId2 });
     const results = await new CohostClient(ctx).request(
-      channelPath(input.channelId, "events", eventId, "listings")
+      channelPath(input.channelId, "events", eventId2, "listings"),
+      { query: filterQuery(input.filters, {}) }
     );
     return { results };
   }
@@ -2832,7 +2865,7 @@ var setChannelEventVisibility = {
   idempotent: true,
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "visibility",
       label: "Visibility",
@@ -2855,9 +2888,9 @@ var setChannelEventVisibility = {
   ],
   resolveFields: resolveChannelFields,
   async execute(input, ctx) {
-    const eventId = resourceId(input.event, "events");
-    ctx.log("info", "setting channel event visibility", { channelId: input.channelId, eventId, visibility: input.visibility });
-    return new CohostClient(ctx).request(channelPath(input.channelId, "events", eventId, "listing"), {
+    const eventId2 = resourceId(input.event, "events");
+    ctx.log("info", "setting channel event visibility", { channelId: input.channelId, eventId: eventId2, visibility: input.visibility });
+    return new CohostClient(ctx).request(channelPath(input.channelId, "events", eventId2, "listing"), {
       method: "PATCH",
       body: { visibility: input.visibility }
     });
@@ -2875,7 +2908,7 @@ var removeChannelEvent = {
   idempotent: false,
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true }
+    { key: "event", label: "Event", type: "string", required: true }
   ],
   output: [
     { key: "removed", type: "boolean", label: "Removed" },
@@ -2884,16 +2917,16 @@ var removeChannelEvent = {
   ],
   resolveFields: resolveChannelFields,
   async execute(input, ctx) {
-    const eventId = resourceId(input.event, "events");
-    ctx.log("info", "removing event from channel", { channelId: input.channelId, eventId });
-    await new CohostClient(ctx).request(channelPath(input.channelId, "events", eventId), { method: "DELETE" });
-    return { removed: true, eventId, channelId: input.channelId.trim() };
+    const eventId2 = resourceId(input.event, "events");
+    ctx.log("info", "removing event from channel", { channelId: input.channelId, eventId: eventId2 });
+    await new CohostClient(ctx).request(channelPath(input.channelId, "events", eventId2), { method: "DELETE" });
+    return { removed: true, eventId: eventId2, channelId: input.channelId.trim() };
   }
 };
 var remove_channel_event_default = removeChannelEvent;
 
 // actions/get-channel-event.ts
-var OUTPUT5 = [
+var OUTPUT4 = [
   ...CHANNEL_EVENT_OUTPUT,
   { key: "tickets", type: "array", label: "Tickets on the channel", items: CHANNEL_TICKET_OUTPUT }
 ];
@@ -2905,7 +2938,7 @@ var getChannelEvent = {
   description: "Fetch an event as your sales channel shows it \u2014 its channel name, content blocks (with the description), whether sales are on, and its tickets at channel prices.",
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID, slug or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "listingId",
       label: "Listing ID",
@@ -2914,7 +2947,7 @@ var getChannelEvent = {
       hint: "primary, or an extra listing's id (meta.listingId on Channel Event Changed)."
     }
   ],
-  output: OUTPUT5,
+  output: OUTPUT4,
   resolveFields: resolveChannelFields,
   async execute(input, ctx) {
     const ref = {
@@ -2980,15 +3013,15 @@ var companyIdParam2 = {
   default: "{{ const.account_id }}",
   hint: "The account's company; the owner event's own company wins when it reports one."
 };
-async function lookupVisibility(ctx, channelId, eventId) {
+async function lookupVisibility(ctx, channelId2, eventId2) {
   const client = new CohostClient(ctx);
   for (let offset = 0; ; offset += PAGE) {
-    const page = await client.request(channelPath(channelId, "events"), {
+    const page = await client.request(channelPath(channelId2, "events"), {
       query: { status: "started", limit: PAGE, offset }
     });
     const p = page ?? {};
     const items = Array.isArray(page) ? page : Array.isArray(p.items) ? p.items : Array.isArray(p.results) ? p.results : [];
-    const hit = items.find((i) => String(i.id) === eventId);
+    const hit = items.find((i) => String(i.id) === eventId2);
     if (hit) {
       const v = hit.listing?.visibility;
       return typeof v === "string" ? v : null;
@@ -3001,12 +3034,12 @@ async function readMappings(ctx, eventUrn, ticketIds2, mappingLabels) {
   if (!mappingLabels) return { event: [], tickets: {} };
   const { kind: _kind, ...labels } = mappingLabels;
   const ids = [...new Set(ticketIds2)];
-  const ticketUrn = (id) => `${eventUrn}/tickets/${id}`;
+  const ticketUrn = (id2) => `${eventUrn}/tickets/${id2}`;
   const found = await searchMappedResources(ctx, [eventUrn, ...ids.map(ticketUrn)], labels);
   const ofKind = (urn, kind) => (found[urn] ?? []).filter((r) => r.labels?.kind === kind);
   return {
     event: ofKind(eventUrn, "event"),
-    tickets: Object.fromEntries(ids.map((id) => [id, ofKind(ticketUrn(id), "ticket")]))
+    tickets: Object.fromEntries(ids.map((id2) => [id2, ofKind(ticketUrn(id2), "ticket")]))
   };
 }
 var getChannelEventSnapshot = {
@@ -3017,7 +3050,7 @@ var getChannelEventSnapshot = {
   description: "Read an event on a sales channel in one call: the channel's view, the owner's inventory and any URN mappings.",
   params: [
     { key: "channelId", label: "Channel ID", type: "string", required: true },
-    { key: "eventId", label: "Event ID", type: "string", required: true },
+    { key: "eventId", label: "Event", type: "string", required: true },
     companyIdParam2,
     { key: "listingId", label: "Listing ID", type: "string", required: false },
     {
@@ -3043,15 +3076,15 @@ var getChannelEventSnapshot = {
     { key: "mappings", type: "object", label: "URN mappings (event, tickets by id)" }
   ],
   async execute(input, ctx) {
-    const channelId = input.channelId.trim();
-    const eventId = input.eventId.trim();
+    const channelId2 = input.channelId.trim();
+    const eventId2 = input.eventId.trim();
     const client = new CohostClient(ctx);
-    ctx.log("info", "reading channel event snapshot", { channelId, eventId });
+    ctx.log("info", "reading channel event snapshot", { channelId: channelId2, eventId: eventId2 });
     const wanted = input.listingId?.trim();
-    const ref = { channelId, eventId, listingId: wanted };
-    const eventPath = `/events/${encodeURIComponent(eventId)}`;
+    const ref = { channelId: channelId2, eventId: eventId2, listingId: wanted };
+    const eventPath = `/events/${encodeURIComponent(eventId2)}`;
     const [listings, event, tickets, view] = await Promise.all([
-      client.request(channelPath(channelId, "events", eventId, "listings")),
+      client.request(channelPath(channelId2, "events", eventId2, "listings")),
       client.request(eventPath),
       // default is live only; removed/hidden/sold-out tickets must reach the snapshot
       client.request(`${eventPath}/tickets`, { query: { status: "all" } }),
@@ -3064,17 +3097,17 @@ var getChannelEventSnapshot = {
       )
     ]);
     const all = Array.isArray(listings) ? listings : [];
-    const listing = (wanted ? all.find((l) => l.listingId === wanted) : void 0) ?? all.find((l) => l.listingId === "primary") ?? null;
+    const listing2 = (wanted ? all.find((l) => l.listingId === wanted) : void 0) ?? all.find((l) => l.listingId === "primary") ?? null;
     const { shown, channelEvent, channelTickets } = view;
     const owner = typeof event.companyId === "string" && event.companyId.trim() ? event.companyId.trim() : void 0;
     const companyId = owner ?? (typeof input.companyId === "string" ? input.companyId.trim() : "");
     if (!companyId) throw new Error("companyId is required (the account's company) when the event reports none");
-    const eventUrn = `urn:1:${companyId}:cohost-falcon:/events/${eventId}`;
+    const eventUrn = `urn:1:${companyId}:cohost-falcon:/events/${eventId2}`;
     const [mappings, visibility] = await Promise.all([
       readMappings(ctx, eventUrn, [...tickets, ...channelTickets].map((t) => String(t.id)), input.mappingLabels),
-      shown ? "visible" : event.status === "started" ? lookupVisibility(ctx, channelId, eventId) : null
+      shown ? "visible" : event.status === "started" ? lookupVisibility(ctx, channelId2, eventId2) : null
     ]);
-    return { channelId, eventId, companyId, eventUrn, listing, visibility, shown, channelEvent, channelTickets, event, tickets, mappings };
+    return { channelId: channelId2, eventId: eventId2, companyId, eventUrn, listing: listing2, visibility, shown, channelEvent, channelTickets, event, tickets, mappings };
   }
 };
 var get_channel_event_snapshot_default = getChannelEventSnapshot;
@@ -3104,6 +3137,46 @@ function removalOf(body) {
 }
 
 // actions/register-urn-mapping.ts
+function dependenciesOf(raw, mappedUrn) {
+  if (raw === void 0 || raw === null || raw === "") return [];
+  if (!Array.isArray(raw)) throw new Error("Dependencies must be a JSON array of URNs.");
+  const company = parseUrn(mappedUrn).company;
+  return raw.map((dep) => {
+    if (typeof dep !== "string") throw new Error("Dependencies must be a JSON array of URNs.");
+    let depCompany;
+    try {
+      depCompany = parseUrn(dep).company;
+    } catch (error) {
+      throw new Error(`Dependency "${dep}": ${error.message}`);
+    }
+    if (depCompany !== company) throw new Error("Dependencies must belong to the mapped resource's company.");
+    if (dep === mappedUrn) throw new Error("A resource cannot depend on itself.");
+    return dep;
+  });
+}
+async function otherCohostTargets(client, mappedUrn, urn) {
+  let doc;
+  try {
+    doc = await client.request("/rms/urn/resolve", { method: "POST", body: { urn: mappedUrn } });
+  } catch (error) {
+    if (error instanceof CohostApiError && error.status === 404) return [];
+    throw error;
+  }
+  const keep = parseUrn(urn).path;
+  const targets = /* @__PURE__ */ new Set();
+  for (const resource of doc?.resources ?? []) {
+    const target3 = typeof resource === "string" ? resource : resource?.urn;
+    if (typeof target3 !== "string" || target3 === mappedUrn) continue;
+    let parsed;
+    try {
+      parsed = parseUrn(target3);
+    } catch {
+      continue;
+    }
+    if (isCohostService(parsed.service) && parsed.path !== keep) targets.add(target3);
+  }
+  return [...targets];
+}
 var registerUrnMapping = {
   key: "register-urn-mapping",
   type: "perform",
@@ -3132,29 +3205,60 @@ var registerUrnMapping = {
       type: "json",
       required: false,
       hint: "Optional JSON object saved on the mapped resource. Find Mapped Resources can filter by these labels. Existing labels are merged; no labels are added by default."
+    },
+    {
+      key: "dependencies",
+      label: "Depends On",
+      type: "json",
+      required: false,
+      hint: "Optional JSON array of URNs the mapped resource belongs to, e.g. an Eventbrite ticket class's event (urn:1:<company>:conn_\u2026:/events/<id>). Cohost lists a mapped event's tickets through these. Added to any it already has."
+    },
+    {
+      key: "replace",
+      label: "Replace Other Cohost Mappings",
+      type: "boolean",
+      required: false,
+      default: false,
+      hint: "On: first unmap the mapped resource from every other Cohost resource, so it points only at this one (moving a link). Off: its other mappings stay."
     }
   ],
   output: [
     { key: "urn", type: "string", label: "Mapped Resource URN" },
     { key: "labels", type: "object", label: "Labels" },
     { key: "resourceUrns", type: "array", label: "Resource URNs" },
-    { key: "resources", type: "object", label: "Mapped Resources" }
+    { key: "resources", type: "object", label: "Mapped Resources" },
+    { key: "replacedUrns", type: "array", label: "Cohost resources unmapped first (Replace only)" }
   ],
   async execute(input, ctx) {
     assertMappingPair(input.urn, input.mappedUrn);
     if (input.labels !== void 0 && (input.labels === null || typeof input.labels !== "object" || Array.isArray(input.labels))) {
       throw new Error("Labels must be a JSON object.");
     }
+    const dependencies = dependenciesOf(input.dependencies, input.mappedUrn);
     const labels = input.labels ?? {};
+    const client = new CohostClient(ctx);
+    const replacedUrns = [];
+    if (input.replace === true) {
+      for (const target3 of await otherCohostTargets(client, input.mappedUrn, input.urn)) {
+        ctx.log("info", "unmapping replaced cohost resource", { mappedUrn: input.mappedUrn, target: target3 });
+        await client.request("/rms/urn/mappings", {
+          method: "DELETE",
+          query: { urn: input.mappedUrn, target: target3, direction: "bi" }
+        });
+        replacedUrns.push(target3);
+      }
+    }
     ctx.log("info", "registering urn mapping", { urn: input.urn, mappedUrn: input.mappedUrn });
-    return new CohostClient(ctx).request("/rms/urn/mappings", {
+    const result = await client.request("/rms/urn/mappings", {
       method: "POST",
       body: {
         urn: input.mappedUrn,
         labels,
-        resources: [{ ...labels, urn: input.mappedUrn }, { urn: input.urn }]
+        resources: [{ ...labels, urn: input.mappedUrn }, { urn: input.urn }],
+        ...dependencies.length ? { dependencies } : {}
       }
     });
+    return input.replace === true ? { ...result ?? {}, replacedUrns } : result;
   }
 };
 var register_urn_mapping_default = registerUrnMapping;
@@ -3173,7 +3277,7 @@ var registerUrnMappings = {
       label: "Mappings",
       type: "json",
       required: true,
-      hint: "JSON array of { urn, mappedUrn, labels? } \u2014 the inputs of Register URN Mapping."
+      hint: "JSON array of { urn, mappedUrn, labels?, dependencies?, replace? } \u2014 the inputs of Register URN Mapping."
     }
   ],
   output: [
@@ -3190,7 +3294,7 @@ var registerUrnMappings = {
 var register_urn_mappings_default = registerUrnMappings;
 
 // actions/list-channel-event-tickets.ts
-var OUTPUT6 = [
+var OUTPUT5 = [
   { key: "results", type: "array", label: "Tickets on the channel", items: CHANNEL_TICKET_OUTPUT }
 ];
 var listChannelEventTickets = {
@@ -3201,16 +3305,17 @@ var listChannelEventTickets = {
   description: "List the tickets your sales channel sells for an event, at the channel's prices.",
   params: [
     channelIdParam({ required: true }),
-    { key: "event", label: "Event (ID, slug or URN)", type: "string", required: true },
+    { key: "event", label: "Event", type: "string", required: true },
     {
       key: "listingId",
       label: "Listing ID",
       type: "string",
       default: "primary",
       hint: "primary, or an extra listing's id (meta.listingId on Channel Event Changed)."
-    }
+    },
+    otherFiltersParam
   ],
-  output: OUTPUT6,
+  output: OUTPUT5,
   resolveFields: resolveChannelFields,
   async execute(input, ctx) {
     const ref = {
@@ -3220,7 +3325,7 @@ var listChannelEventTickets = {
     };
     ctx.log("info", "listing channel event tickets", { ...ref });
     try {
-      return { results: await fetchChannelEventTickets(ctx, ref) };
+      return { results: await fetchChannelEventTickets(ctx, ref, input.filters) };
     } catch (error) {
       if (isCohostNotFound(error)) throw notShownOnChannel(ref);
       throw error;
@@ -3238,8 +3343,8 @@ var deleteEventTicket = {
   description: "Delete a ticket type from a Cohost event.",
   idempotent: true,
   params: [
-    { key: "event", label: "Event (ID or URN)", type: "string", required: true },
-    { key: "ticket", label: "Ticket ID", type: "string", required: true }
+    { key: "event", label: "Event", type: "string", required: true },
+    { key: "ticket", label: "Ticket", type: "string", required: true }
   ],
   output: [
     { key: "deleted", type: "boolean", label: "Deleted" },
@@ -3258,87 +3363,47 @@ var deleteEventTicket = {
 var delete_event_ticket_default = deleteEventTicket;
 
 // actions/list-orders.ts
-var contextIdOf = (events) => events?.split(",").map((event) => event.trim()).filter(Boolean).map((event) => event.startsWith("evt_") ? event : `evt_${resourceId(event, "events")}`).join(",") || void 0;
-var amountOf = (label, value) => {
-  if (value === void 0 || value === null || value === "") return void 0;
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) throw new Error(`${label}: not a number: ${JSON.stringify(value)}`);
-  return amount;
-};
-var listOrders = {
+var [startDate, endDate] = dateRange("startDate", "endDate");
+var list_orders_default = endpoint({
   key: "list-orders",
-  type: "read",
   resource: "order",
   title: "List Orders",
-  description: "List Cohost orders, paginated. Filter by event, order total, status and date.",
+  description: "List Cohost orders, newest first, filtered by status, date, event, ticket or total.",
+  endpoint: "GET /orders",
   params: [
-    {
-      key: "status",
-      label: "Status",
-      type: "select",
-      options: [
-        { value: "placed", label: "Placed" },
-        { value: "voided", label: "Voided" },
-        { value: "refunded", label: "Refunded" }
-      ]
-    },
-    {
-      key: "event",
-      label: "Event (ID or URN)",
-      type: "string",
-      hint: "Only orders of this event. Separate several with commas."
-    },
-    {
-      key: "totalMin",
-      label: "Total from",
-      type: "number",
-      hint: "Only orders of at least this amount, e.g. 500 for $500.00."
-    },
-    { key: "totalMax", label: "Total up to", type: "number", hint: "Only orders of at most this amount." },
-    { key: "startDate", label: "Start Date", type: "datetime", hint: "Only orders created at or after this time." },
-    { key: "endDate", label: "End Date", type: "datetime", hint: "Only orders created before this time." },
-    {
-      key: "orderBy",
-      label: "Sort by",
-      type: "select",
-      hint: "Newest first when blank.",
-      options: [
-        { value: "created", label: "Date created" },
-        { value: "total", label: "Order total" },
-        { value: "orderNumber", label: "Order number" }
-      ]
-    },
-    {
-      key: "order",
-      label: "Sort direction",
-      type: "select",
-      options: [
-        { value: "desc", label: "Highest or newest first" },
-        { value: "asc", label: "Lowest or oldest first" }
-      ]
-    },
-    ...paginationParams
+    multi("status", "Status", ["placed", "voided", "refunded"], { hint: "Leave empty for every status." }),
+    text("search", "Search", { hint: "Order number, or the buyer's name, email or phone." }),
+    { ...startDate, as: "createdFrom", label: "Ordered After", hint: "When the order was placed, not the event's date. UTC unless it names a zone." },
+    { ...endDate, as: "createdTo", label: "Ordered Before", hint: "Orders placed before this time." },
+    text("event", "Event", {
+      as: "contextId",
+      format: "eventContext",
+      row: "event",
+      hint: "Several: type them with commas."
+    }),
+    text("ticket", "Ticket", {
+      as: "offeringId",
+      format: "csv",
+      collection: "tickets",
+      row: "event",
+      hint: "Orders holding this ticket."
+    }),
+    ...pages,
+    text("totalMin", "Minimum Total", { advanced: true, row: "total", format: "amount", hint: "500 is $500.00. USD,50000 is the same in cents, and only USD orders." }),
+    text("totalMax", "Maximum Total", { advanced: true, row: "total", format: "amount", hint: "Inclusive. Written the same way." }),
+    select("orderBy", "Order By", [["created", "Created"], ["total", "Total"], ["orderNumber", "Order number"]], {
+      advanced: true,
+      row: "sort"
+    }),
+    direction("sort"),
+    select("linked", "Linked Orders", [["include", "Include"], ["exclude", "Exclude"], ["only", "Only linked orders"]], {
+      advanced: true,
+      hint: "Orders created from another order, such as a ticket transfer."
+    })
   ],
-  output: paginatedOutput("Orders"),
-  async execute(input, ctx) {
-    ctx.log("info", "listing orders", { status: input.status, event: input.event });
-    const client = new CohostClient(ctx);
-    return client.request("/orders", {
-      query: {
-        status: input.status,
-        contextId: contextIdOf(input.event),
-        totalMin: amountOf("Total from", input.totalMin),
-        totalMax: amountOf("Total up to", input.totalMax),
-        createdFrom: instantOf("Start Date", input.startDate),
-        createdTo: instantOf("End Date", input.endDate),
-        orderBy: input.orderBy,
-        order: input.order,
-        ...paginationQuery(input)
-      }
-    });
-  }
-};
-var list_orders_default = listOrders;
+  list: "results",
+  output: paginatedOutput("Orders")
+});
 
 // actions/get-order.ts
 var getOrder = {
@@ -3396,7 +3461,8 @@ var listOrderAttendees = {
       label: "User ID",
       type: "string",
       hint: "Optional. Forwarded as ?uid= for auth context."
-    }
+    },
+    otherFiltersParam
   ],
   output: [{ key: "results", type: "array", label: "Attendees" }],
   async execute(input, ctx) {
@@ -3404,7 +3470,7 @@ var listOrderAttendees = {
     const client = new CohostClient(ctx);
     const results = await client.request(
       `/orders/${encodeURIComponent(resourceId(input.order, "orders"))}/attendees`,
-      { query: { uid: input.uid } }
+      { query: filterQuery(input.filters, { uid: input.uid }) }
     );
     return { results };
   }
@@ -3435,7 +3501,7 @@ var send_order_confirmation_default = sendOrderConfirmation;
 
 // actions/upsert-order.ts
 var BODY_KEYS = ["order", "context", "source", "attendees"];
-var isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var upsertOrder = {
   key: "upsert-order",
   type: "perform",
@@ -3458,8 +3524,8 @@ var upsertOrder = {
   ],
   async execute(input, ctx) {
     const data = input.data;
-    if (!isObject(data)) throw new Error("Order Data must be a JSON object: { order, source?, attendees? }.");
-    if (!isObject(data.order)) {
+    if (!isObject2(data)) throw new Error("Order Data must be a JSON object: { order, source?, attendees? }.");
+    if (!isObject2(data.order)) {
       throw new Error("Order Data needs an order object: { order, source?, attendees? } (pass the transformer's data, not data.order).");
     }
     const stray = Object.keys(data).filter((k) => !BODY_KEYS.includes(k));
@@ -3474,31 +3540,18 @@ var upsertOrder = {
 var upsert_order_default = upsertOrder;
 
 // actions/list-coupons.ts
-var listCoupons = {
+var list_coupons_default = endpoint({
   key: "list-coupons",
-  type: "read",
   resource: "coupon",
   title: "List Coupons",
   description: "List Cohost coupons for the authenticated company.",
+  endpoint: "GET /coupons",
   params: [
-    {
-      key: "eventId",
-      label: "Event ID",
-      type: "string",
-      hint: "Optional. Restrict to coupons scoped to one event."
-    }
+    text("eventId", "Event", { collection: "events", hint: "Only coupons for this event." })
   ],
-  output: [{ key: "results", type: "array", label: "Coupons" }],
-  async execute(input, ctx) {
-    ctx.log("info", "listing coupons", { eventId: input.eventId });
-    const client = new CohostClient(ctx);
-    const results = await client.request("/coupons", {
-      query: { eventId: input.eventId }
-    });
-    return { results };
-  }
-};
-var list_coupons_default = listCoupons;
+  list: "",
+  output: [out.results("Coupons")]
+});
 
 // actions/create-coupon.ts
 var createCoupon = {
@@ -3532,7 +3585,7 @@ var createCoupon = {
     { key: "expiresAt", label: "Expires At", type: "datetime" },
     {
       key: "eventId",
-      label: "Event ID",
+      label: "Event",
       type: "string",
       hint: "Optional. Scope the coupon to a single event."
     }
@@ -3549,7 +3602,7 @@ var createCoupon = {
         discountValue: input.discountValue,
         maxUses: input.maxUses,
         expiresAt: input.expiresAt,
-        eventId: input.eventId
+        eventId: input.eventId ? resourceId(input.eventId.trim(), "events") : void 0
       }
     });
   }
@@ -3611,22 +3664,19 @@ var deleteCoupon = {
 var delete_coupon_default = deleteCoupon;
 
 // actions/list-organizers.ts
-var listOrganizers = {
+var list_organizers_default = endpoint({
   key: "list-organizers",
-  type: "read",
   resource: "organizer",
   title: "List Organizers",
   description: "List the Cohost organizers of the authenticated company.",
-  params: [],
-  output: [{ key: "results", type: "array", label: "Organizers" }],
-  async execute(_input, ctx) {
-    ctx.log("info", "listing organizers");
-    const client = new CohostClient(ctx);
-    const { organizers } = await client.request("/organizers");
-    return { results: organizers };
-  }
-};
-var list_organizers_default = listOrganizers;
+  endpoint: "GET /organizers",
+  params: [
+    select("scope", "Scope", [["own", "Your company's"], ["partners", "Partners'"]]),
+    ...limitOffset(100).map((p) => ({ ...p, hint: `${p.hint} Partners only.` }))
+  ],
+  list: "organizers",
+  output: [out.results("Organizers"), out.n("total", "Total")]
+});
 
 // actions/get-organizer.ts
 var getOrganizer = {
@@ -3737,671 +3787,6 @@ var deleteOrganizer = {
 };
 var delete_organizer_default = deleteOrganizer;
 
-// actions/list-forms.ts
-var listForms = {
-  key: "list-forms",
-  type: "read",
-  resource: "form",
-  title: "List Forms",
-  description: "List your forms, newest first, 50 at a time.",
-  params: [
-    { key: "q", label: "Name contains", type: "string" },
-    { key: "archived", label: "Archived forms", type: "boolean", default: false, hint: "List the archived forms instead." },
-    { key: "cursor", label: "Cursor", type: "string", hint: "nextCursor of the previous page." }
-  ],
-  output: [
-    { key: "results", type: "array", label: "Forms", items: FORM_OUTPUT },
-    { key: "nextCursor", type: "string", label: "Cursor of the next page (null on the last)" }
-  ],
-  async execute(input, ctx) {
-    ctx.log("info", "listing forms", { archived: input.archived === true });
-    const page = await new CohostClient(ctx).request("/forms", {
-      query: { q: input.q, archived: input.archived, cursor: input.cursor }
-    });
-    return { results: page.forms, nextCursor: page.nextCursor };
-  }
-};
-var list_forms_default = listForms;
-
-// actions/get-form.ts
-var versionOf = (version) => {
-  const n2 = Number(version);
-  if (!Number.isInteger(n2) || n2 < 1) throw new Error("Version number: required, a whole number from 1");
-  return String(n2);
-};
-var getForm = {
-  key: "get-form",
-  type: "read",
-  resource: "form",
-  title: "Get Form",
-  description: "Get a form with its questions: the published version, its draft, or an earlier version.",
-  params: [
-    formIdParam({ required: true }),
-    {
-      key: "which",
-      label: "Version",
-      type: "select",
-      default: "current",
-      options: [
-        { value: "current", label: "Published (the draft while nothing is published)" },
-        { value: "draft", label: "Draft" },
-        { value: "number", label: "A version number" }
-      ]
-    },
-    { key: "version", label: "Version number", type: "number", hint: "Only for a version number.", validation: { integer: true, min: 1 } }
-  ],
-  output: FORM_DRAFT_OUTPUT,
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    ctx.log("info", "getting form", { formId: input.formId, which: input.which });
-    const rest = input.which === "draft" ? ["draft"] : input.which === "number" ? ["versions", versionOf(input.version)] : [];
-    return new CohostClient(ctx).request(formsPath(input.formId, ...rest));
-  }
-};
-var get_form_default = getForm;
-
-// actions/create-form.ts
-var createForm = {
-  key: "create-form",
-  type: "perform",
-  resource: "form",
-  title: "Create Form",
-  description: "Create a form as a draft. Publish it before asking anyone.",
-  idempotent: false,
-  params: [
-    { key: "name", label: "Name", type: "string", required: true, hint: "Only you see it." },
-    ...CONTENT_PARAMS.required,
-    ...CONTENT_PARAMS.optional
-  ],
-  output: FORM_DRAFT_OUTPUT,
-  async execute(input, ctx) {
-    ctx.log("info", "creating form");
-    return new CohostClient(ctx).request("/forms", { method: "POST", body: { name: input.name.trim(), ...contentOf(input) } });
-  }
-};
-var create_form_default = createForm;
-
-// actions/update-form.ts
-var updateForm = {
-  key: "update-form",
-  type: "perform",
-  resource: "form",
-  title: "Update Form",
-  description: "Rename, archive or restore a form. An archived form stops asking people until it is restored.",
-  idempotent: true,
-  params: [
-    formIdParam({ required: true }),
-    { key: "name", label: "Name", type: "string" },
-    { key: "archived", label: "Archived", type: "boolean", hint: "Yes archives the form, No restores it." }
-  ],
-  output: FORM_OUTPUT,
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    const body = { name: input.name?.trim() || void 0, archived: input.archived };
-    if (body.name === void 0 && body.archived === void 0) throw new Error("Nothing to change: fill in the name or Archived");
-    ctx.log("info", "updating form", { formId: input.formId, archived: input.archived });
-    return new CohostClient(ctx).request(formsPath(input.formId), { method: "PATCH", body });
-  }
-};
-var update_form_default = updateForm;
-
-// actions/save-form-draft.ts
-var saveFormDraft = {
-  key: "save-form-draft",
-  type: "perform",
-  resource: "form",
-  title: "Save Form Draft",
-  description: "Replace a form's draft. People keep answering the published version until you publish.",
-  idempotent: true,
-  params: [
-    formIdParam({ required: true }),
-    ...CONTENT_PARAMS.required,
-    ...CONTENT_PARAMS.optional
-  ],
-  output: FORM_DRAFT_OUTPUT,
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    ctx.log("info", "saving form draft", { formId: input.formId });
-    return new CohostClient(ctx).request(formsPath(input.formId, "draft"), { method: "PUT", body: contentOf(input) });
-  }
-};
-var save_form_draft_default = saveFormDraft;
-
-// actions/publish-form.ts
-var publishForm = {
-  key: "publish-form",
-  type: "perform",
-  resource: "form",
-  title: "Publish Form",
-  description: "Publish a form's draft. Fails with the list of issues when the draft is not complete.",
-  idempotent: false,
-  params: [
-    formIdParam({ required: true }),
-    {
-      key: "requireResubmission",
-      label: "Ask everyone again",
-      type: "boolean",
-      default: false,
-      hint: "Also ask the people who answered an older version."
-    }
-  ],
-  output: FORM_DETAIL_OUTPUT,
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    ctx.log("info", "publishing form", { formId: input.formId });
-    return new CohostClient(ctx).request(formsPath(input.formId, "publish"), {
-      method: "POST",
-      body: { requireResubmission: input.requireResubmission === true }
-    });
-  }
-};
-var publish_form_default = publishForm;
-
-// actions/send-form.ts
-var sendForm = {
-  key: "send-form",
-  type: "perform",
-  resource: "form",
-  title: "Send Form",
-  description: "Ask one order, attendee or person to answer a form, and get the link to send them. Cohost does not email it.",
-  idempotent: false,
-  params: [
-    formIdParam({ required: true }),
-    ...targetParams({ types: ANSWERING }),
-    EXPIRES_PARAM
-  ],
-  output: [
-    { key: "formId", type: "string", label: "Form ID" },
-    { key: "target", type: "string", label: "Who it was sent to (json_id)" },
-    { key: "alreadyAsked", type: "boolean", label: "Was asked before this step" },
-    {
-      key: "status",
-      type: "string",
-      label: "Status (missing, in_review, changes_requested, complete, exempt; null while the order is not active)"
-    },
-    { key: "link", type: "object", label: "Link" },
-    ...FORM_NEW_LINK_OUTPUT.map((field) => ({ ...field, key: `link.${field.key}` }))
-  ],
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    const target = requiredTarget(input, ANSWERING);
-    ctx.log("info", "sending form", { formId: input.formId, target });
-    return new CohostClient(ctx).request(formsPath(input.formId, "send"), {
-      method: "POST",
-      body: { target, expiresAt: expiresAtOf(input.expiresInDays) }
-    });
-  }
-};
-var send_form_default = sendForm;
-
-// actions/ask-form.ts
-var askForm = {
-  key: "ask-form",
-  type: "perform",
-  resource: "form",
-  title: "Ask Form",
-  description: "Attach a form to an event, ticket type, order, attendee, organizer, channel or person, so that they are asked.",
-  idempotent: true,
-  params: [
-    formIdParam({ required: true }),
-    ...targetParams({ types: ["event", "ticket", "order", "attendee", "user", "organizer", "channel"] }),
-    {
-      key: "ask",
-      label: "Who answers",
-      type: "select",
-      hint: "Blank asks every ticket holder of an event or ticket type, and any other target itself.",
-      options: [
-        { value: "attendee", label: "Every ticket holder (event, ticket type or order)" },
-        { value: "order", label: "Every order, once (event or ticket type)" },
-        { value: "self", label: "The target itself, once" },
-        { value: "manual", label: "No one until Send Form (event only)" }
-      ]
-    },
-    { key: "required", label: "Required", type: "boolean", default: true },
-    { key: "review", label: "I accept each answer", type: "boolean", default: false, hint: "An answer counts only once you accept it." },
-    {
-      key: "holdCheckIn",
-      label: "No check-in until it is complete",
-      type: "boolean",
-      default: false,
-      hint: "Needs a required form asked of ticket holders or orders."
-    },
-    {
-      key: "holdTickets",
-      label: "No tickets until it is complete",
-      type: "boolean",
-      default: false,
-      hint: "Same conditions. Tickets sent before this step runs are not called back."
-    },
-    { key: "appliesFrom", label: "Only orders from", type: "datetime", hint: "Blank includes the orders you already have." }
-  ],
-  output: [...FORM_ASK_OUTPUT, { key: "alreadyAsked", type: "boolean", label: "Was asked before this step" }],
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    const target = requiredTarget(input);
-    const ask = input.ask || (/^(evt|off)_/.test(target) ? "attendee" : "self");
-    ctx.log("info", "asking form", { formId: input.formId, target, ask });
-    const client = new CohostClient(ctx);
-    try {
-      const created = await client.request(formsPath(input.formId, "attachments"), {
-        method: "POST",
-        body: {
-          target,
-          ask,
-          required: input.required,
-          review: input.review,
-          holdCheckIn: input.holdCheckIn,
-          holdTickets: input.holdTickets,
-          appliesFrom: instantOf("Only orders from", input.appliesFrom)
-        }
-      });
-      return { ...created, alreadyAsked: false };
-    } catch (error) {
-      if (!(error instanceof CohostApiError && error.code === "FORM_ALREADY_ATTACHED")) throw error;
-      const rows = await client.request("/forms/attachments", { query: { target } });
-      const existing = rows.find((row) => row.formId === input.formId.trim() && row.ask === ask && !row.inherited);
-      if (!existing) throw error;
-      const { formName: _form, targetName: _target, inherited: _inherited, ...rest } = existing;
-      return { ...rest, alreadyAsked: true };
-    }
-  }
-};
-var ask_form_default = askForm;
-
-// actions/list-form-asks.ts
-var ITEMS = [
-  ...FORM_ASK_OUTPUT,
-  { key: "formName", type: "string", label: "Form" },
-  { key: "targetName", type: "string", label: "Target name" },
-  { key: "inherited", type: "boolean", label: "Comes from above the target (its event or order)" }
-];
-var listFormAsks = {
-  key: "list-form-asks",
-  type: "read",
-  resource: "form",
-  title: "List Form Asks",
-  description: "List where a form is asked, or which forms are asked of a target.",
-  params: [
-    formIdParam({ hint: "Where this form is asked. Fill in the form or the target, not both." }),
-    ...targetParams({ required: false, hint: "What is asked there." }),
-    { key: "under", label: "Include its ticket types and orders", type: "boolean", default: false, hint: "Only for an event." }
-  ],
-  output: [{ key: "results", type: "array", label: "Asks", items: ITEMS }],
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    const target = targetOf(input);
-    const formId = input.formId?.trim() || void 0;
-    if (Boolean(formId) === Boolean(target)) throw new Error("Fill in either the form or the target");
-    ctx.log("info", "listing form asks", { formId, target });
-    const results = await new CohostClient(ctx).request("/forms/attachments", {
-      query: { formId, target, under: target && input.under ? true : void 0 }
-    });
-    return { results };
-  }
-};
-var list_form_asks_default = listFormAsks;
-
-// actions/update-form-ask.ts
-var updateFormAsk = {
-  key: "update-form-ask",
-  type: "perform",
-  resource: "form",
-  title: "Update Form Ask",
-  description: "Change how a form is asked somewhere; only the fields you fill in change.",
-  idempotent: true,
-  params: [
-    { key: "askId", label: "Ask ID", type: "string", required: true, hint: "From Ask Form or List Form Asks." },
-    { key: "required", label: "Required", type: "boolean" },
-    { key: "review", label: "I accept each answer", type: "boolean", hint: "An answer counts only once you accept it." },
-    {
-      key: "holdCheckIn",
-      label: "No check-in until it is complete",
-      type: "boolean",
-      hint: "Needs a required form asked of ticket holders or orders."
-    },
-    {
-      key: "holdTickets",
-      label: "No tickets until it is complete",
-      type: "boolean",
-      hint: "Same conditions. Tickets sent before this step runs are not called back."
-    },
-    { key: "appliesFrom", label: "Only orders from", type: "datetime" },
-    { key: "clearAppliesFrom", label: "Include all orders", type: "boolean", hint: "Drops the date above." }
-  ],
-  output: FORM_ASK_OUTPUT,
-  async execute(input, ctx) {
-    const body = {
-      required: input.required,
-      review: input.review,
-      holdCheckIn: input.holdCheckIn,
-      holdTickets: input.holdTickets,
-      appliesFrom: input.clearAppliesFrom ? null : instantOf("Only orders from", input.appliesFrom)
-    };
-    if (Object.values(body).every((value) => value === void 0)) throw new Error("Nothing to change: fill in at least one field");
-    ctx.log("info", "updating form ask", { askId: input.askId });
-    return new CohostClient(ctx).request(formsPath("attachments", input.askId), { method: "PATCH", body });
-  }
-};
-var update_form_ask_default = updateFormAsk;
-
-// actions/stop-asking-form.ts
-var stopAskingForm = {
-  key: "stop-asking-form",
-  type: "perform",
-  resource: "form",
-  title: "Stop Asking Form",
-  description: "Stop asking a form somewhere. Answers already given are kept.",
-  idempotent: true,
-  params: [
-    { key: "askId", label: "Ask ID", type: "string", required: true, hint: "From Ask Form or List Form Asks." }
-  ],
-  output: [
-    { key: "removed", type: "boolean", label: "Removed now (false when it was gone already)" },
-    { key: "id", type: "string", label: "Ask ID" }
-  ],
-  async execute(input, ctx) {
-    ctx.log("info", "stopping form ask", { askId: input.askId });
-    return { ...await removeOnce(ctx, formsPath("attachments", input.askId), "FORM_ATTACHMENT_NOT_FOUND"), id: input.askId };
-  }
-};
-var stop_asking_form_default = stopAskingForm;
-
-// actions/list-form-requirements.ts
-var listFormRequirements = {
-  key: "list-form-requirements",
-  type: "read",
-  resource: "form",
-  title: "List Form Requirements",
-  description: "List who has to answer a form and where each stands, 50 at a time.",
-  params: [
-    formIdParam({ hint: "Fill in the form, the target, or both." }),
-    ...targetParams({ required: false }),
-    {
-      key: "status",
-      label: "Status",
-      type: "select",
-      options: [
-        { value: "missing", label: "Not answered" },
-        { value: "in_review", label: "Waiting for your review" },
-        { value: "changes_requested", label: "Changes requested" },
-        { value: "complete", label: "Complete" },
-        { value: "exempt", label: "Exempt" }
-      ]
-    },
-    { key: "cursor", label: "Cursor", type: "string", hint: "nextCursor of the previous page." }
-  ],
-  output: [
-    { key: "results", type: "array", label: "Requirements", items: FORM_REQUIREMENT_OUTPUT },
-    { key: "totals", type: "object", label: "How many have each status" },
-    { key: "nextCursor", type: "string", label: "Cursor of the next page (null on the last)" }
-  ],
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    const target = targetOf(input);
-    const formId = input.formId?.trim() || void 0;
-    if (!formId && !target) throw new Error("Fill in the form, the target, or both");
-    ctx.log("info", "listing form requirements", { formId, target, status: input.status });
-    const page = await new CohostClient(ctx).request("/forms/requirements", { query: { formId, target, status: input.status, cursor: input.cursor } });
-    return { results: page.requirements.map(withSubjectId), totals: page.totals, nextCursor: page.nextCursor };
-  }
-};
-var list_form_requirements_default = listFormRequirements;
-
-// actions/exempt-from-form.ts
-var exemptFromForm = {
-  key: "exempt-from-form",
-  type: "perform",
-  resource: "form",
-  title: "Exempt From Form",
-  description: "Let an order, attendee or person off a form they are asked to answer.",
-  idempotent: true,
-  params: [
-    formIdParam({ required: true }),
-    ...targetParams({ types: ANSWERING }),
-    { key: "reason", label: "Reason", type: "string", required: true }
-  ],
-  output: [{ key: "id", type: "string", label: "Exemption ID" }],
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    const subject = requiredTarget(input, ANSWERING);
-    ctx.log("info", "exempting from form", { formId: input.formId, subject });
-    return new CohostClient(ctx).request(formsPath(input.formId, "exemptions"), {
-      method: "PUT",
-      body: { subject, reason: input.reason }
-    });
-  }
-};
-var exempt_from_form_default = exemptFromForm;
-
-// actions/remove-form-exemption.ts
-var removeFormExemption = {
-  key: "remove-form-exemption",
-  type: "perform",
-  resource: "form",
-  title: "Remove Form Exemption",
-  description: "Ask someone again after they were let off a form.",
-  idempotent: true,
-  params: [
-    formIdParam({ required: true }),
-    { key: "exemptionId", label: "Exemption ID", type: "string", required: true, hint: "From Exempt From Form or List Form Requirements." }
-  ],
-  output: [
-    { key: "removed", type: "boolean", label: "Removed now (false when it was gone already)" },
-    { key: "id", type: "string", label: "Exemption ID" }
-  ],
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    ctx.log("info", "removing form exemption", { formId: input.formId, exemptionId: input.exemptionId });
-    const path = formsPath(input.formId, "exemptions", input.exemptionId);
-    return { ...await removeOnce(ctx, path, "FORM_EXEMPTION_NOT_FOUND"), id: input.exemptionId };
-  }
-};
-var remove_form_exemption_default = removeFormExemption;
-
-// actions/create-form-link.ts
-var createFormLink = {
-  key: "create-form-link",
-  type: "perform",
-  resource: "form",
-  title: "Create Form Link",
-  description: "Create a personal link to answer without signing in. It asks nothing new: use Send Form for that.",
-  idempotent: false,
-  params: [
-    ...targetParams({ types: ANSWERING }),
-    formIdParam({ hint: "Blank covers every form asked there." }),
-    EXPIRES_PARAM
-  ],
-  output: FORM_NEW_LINK_OUTPUT,
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    const subject = requiredTarget(input, ANSWERING);
-    const formId = input.formId?.trim() || void 0;
-    ctx.log("info", "creating form link", { subject, formId });
-    return new CohostClient(ctx).request("/forms/links", {
-      method: "POST",
-      body: { subject, formId, expiresAt: expiresAtOf(input.expiresInDays) }
-    });
-  }
-};
-var create_form_link_default = createFormLink;
-
-// actions/list-form-links.ts
-var listFormLinks = {
-  key: "list-form-links",
-  type: "read",
-  resource: "form",
-  title: "List Form Links",
-  description: "List the personal links of an order, attendee or person. The links themselves are not shown again.",
-  params: [
-    ...targetParams({ types: ANSWERING })
-  ],
-  output: [{ key: "results", type: "array", label: "Links", items: FORM_LINK_OUTPUT }],
-  async execute(input, ctx) {
-    const subject = requiredTarget(input, ANSWERING);
-    ctx.log("info", "listing form links", { subject });
-    return { results: await new CohostClient(ctx).request("/forms/links", { query: { subject } }) };
-  }
-};
-var list_form_links_default = listFormLinks;
-
-// actions/revoke-form-link.ts
-var revokeFormLink = {
-  key: "revoke-form-link",
-  type: "perform",
-  resource: "form",
-  title: "Revoke Form Link",
-  description: "Stop a personal link from working.",
-  idempotent: true,
-  params: [
-    { key: "linkId", label: "Link ID", type: "string", required: true }
-  ],
-  output: [
-    { key: "removed", type: "boolean", label: "Removed now (false when it was gone already)" },
-    { key: "id", type: "string", label: "Link ID" }
-  ],
-  async execute(input, ctx) {
-    ctx.log("info", "revoking form link", { linkId: input.linkId });
-    return { ...await removeOnce(ctx, formsPath("links", input.linkId), "FORM_LINK_NOT_FOUND"), id: input.linkId };
-  }
-};
-var revoke_form_link_default = revokeFormLink;
-
-// actions/list-form-submissions.ts
-var listFormSubmissions = {
-  key: "list-form-submissions",
-  type: "read",
-  resource: "form",
-  title: "List Form Submissions",
-  description: "List the answers people sent, newest first, 50 at a time, without the answers themselves.",
-  params: [
-    formIdParam(),
-    ...targetParams({ required: false }),
-    {
-      key: "status",
-      label: "Status",
-      type: "select",
-      options: [
-        { value: "in_review", label: "Waiting for your review" },
-        { value: "changes_requested", label: "Changes requested" },
-        { value: "complete", label: "Complete" }
-      ]
-    },
-    { key: "includeReplaced", label: "Include replaced answers", type: "boolean", default: false },
-    { key: "cursor", label: "Cursor", type: "string", hint: "nextCursor of the previous page." }
-  ],
-  output: [
-    { key: "results", type: "array", label: "Submissions", items: FORM_SUBMISSION_SUMMARY_OUTPUT },
-    { key: "nextCursor", type: "string", label: "Cursor of the next page (null on the last)" }
-  ],
-  resolveFields: resolveFormFields,
-  async execute(input, ctx) {
-    const target = targetOf(input);
-    ctx.log("info", "listing form submissions", { formId: input.formId, target, status: input.status });
-    const page = await new CohostClient(ctx).request(
-      "/forms/submissions",
-      {
-        query: {
-          formId: input.formId?.trim(),
-          target,
-          status: input.status,
-          includeReplaced: input.includeReplaced,
-          cursor: input.cursor
-        }
-      }
-    );
-    return { results: page.submissions.map(withSubjectId), nextCursor: page.nextCursor };
-  }
-};
-var list_form_submissions_default = listFormSubmissions;
-
-// actions/get-form-submission.ts
-var getFormSubmission = {
-  key: "get-form-submission",
-  type: "read",
-  resource: "form",
-  title: "Get Form Submission",
-  description: "Get what someone answered, with the questions they were asked, the record of signing and the list of files.",
-  params: [
-    { key: "submissionId", label: "Submission ID", type: "string", required: true }
-  ],
-  output: FORM_SUBMISSION_OUTPUT,
-  async execute(input, ctx) {
-    ctx.log("info", "getting form submission", { submissionId: input.submissionId });
-    return withSubjectId(
-      await new CohostClient(ctx).request(formsPath("submissions", input.submissionId))
-    );
-  }
-};
-var get_form_submission_default = getFormSubmission;
-
-// actions/review-form-submission.ts
-var reviewFormSubmission = {
-  key: "review-form-submission",
-  type: "perform",
-  resource: "form",
-  title: "Review Form Submission",
-  description: "Accept what someone answered, or ask them for changes.",
-  idempotent: false,
-  params: [
-    { key: "submissionId", label: "Submission ID", type: "string", required: true },
-    {
-      key: "decision",
-      label: "Decision",
-      type: "select",
-      required: true,
-      default: "accept",
-      options: [
-        { value: "accept", label: "Accept" },
-        { value: "request_changes", label: "Ask for changes" }
-      ]
-    },
-    { key: "note", label: "Note", type: "text", hint: "The respondent sees it. Needed when asking for changes." }
-  ],
-  output: [
-    { key: "id", type: "string", label: "Submission ID" },
-    { key: "status", type: "string", label: "Status (complete, changes_requested)" },
-    { key: "reviewedAt", type: "string", label: "Reviewed (UTC)" },
-    { key: "reviewNote", type: "string", label: "Note" }
-  ],
-  async execute(input, ctx) {
-    const note = input.note?.trim() || void 0;
-    if (input.decision === "request_changes" && !note) throw new Error("Note: say what needs to change");
-    ctx.log("info", "reviewing form submission", { submissionId: input.submissionId, decision: input.decision });
-    return new CohostClient(ctx).request(formsPath("submissions", input.submissionId, "review"), {
-      method: "POST",
-      body: { decision: input.decision, note }
-    });
-  }
-};
-var review_form_submission_default = reviewFormSubmission;
-
-// actions/delete-form-submission-files.ts
-var deleteFormSubmissionFiles = {
-  key: "delete-form-submission-files",
-  type: "perform",
-  resource: "form",
-  title: "Delete Form Submission Files",
-  description: "Delete the files someone uploaded, such as an ID photo you no longer need. The answers stay. This cannot be undone.",
-  idempotent: true,
-  params: [
-    { key: "submissionId", label: "Submission ID", type: "string", required: true },
-    { key: "reason", label: "Reason", type: "string", required: true, hint: "Kept with the submission." }
-  ],
-  output: [
-    { key: "deleted", type: "number", label: "Files deleted" },
-    { key: "id", type: "string", label: "Submission ID" }
-  ],
-  async execute(input, ctx) {
-    ctx.log("info", "deleting form submission files", { submissionId: input.submissionId });
-    const { deleted } = await new CohostClient(ctx).request(
-      formsPath("submissions", input.submissionId, "files"),
-      { method: "DELETE", body: { reason: input.reason } }
-    );
-    return { deleted, id: input.submissionId };
-  }
-};
-var delete_form_submission_files_default = deleteFormSubmissionFiles;
-
 // actions/get-me.ts
 var getMe = {
   key: "get-me",
@@ -4490,6 +3875,7 @@ var listUsers = {
       key: "limit",
       label: "Limit",
       type: "number",
+      row: "page",
       hint: "Default 20, max 100.",
       validation: { integer: true, min: 1, max: 100 }
     },
@@ -4497,10 +3883,12 @@ var listUsers = {
       key: "offset",
       label: "Offset",
       type: "number",
+      row: "page",
       hint: "Default 0.",
       validation: { integer: true, min: 0 }
     },
-    { key: "verified", label: "Verified Only", type: "boolean" }
+    { key: "verified", label: "Verified Only", type: "boolean" },
+    otherFiltersParam
   ],
   output: [
     { key: "results", type: "array", label: "Profiles" },
@@ -4513,7 +3901,7 @@ var listUsers = {
     ctx.log("info", "listing user profiles", { channelId: input.channelId });
     const client = new CohostClient(ctx);
     return client.request("/users", {
-      query: { limit: input.limit, offset: input.offset, verified: input.verified },
+      query: filterQuery(input.filters, { limit: input.limit, offset: input.offset, verified: input.verified }),
       headers: { "x-cohost-channel-id": input.channelId }
     });
   }
@@ -4534,7 +3922,7 @@ var RESOURCE_FIELDS = [
   { key: "meta.implementation.id", type: "string", label: "Connection app ID (eventbrite@1.0.0, \u2026)" },
   { key: "meta.implementation.name", type: "string", label: "Connection app name" }
 ];
-var OUTPUT7 = [{ key: "results", type: "array", label: "Mapped resources", items: RESOURCE_FIELDS }];
+var OUTPUT6 = [{ key: "results", type: "array", label: "Mapped resources", items: RESOURCE_FIELDS }];
 var findMappedResources = {
   key: "find-mapped-resources",
   type: "read",
@@ -4555,9 +3943,11 @@ var findMappedResources = {
       type: "json",
       required: false,
       hint: "Optional JSON object with any label keys and values to match on mapped resources. All supplied labels must match; extra stored labels are allowed. Leave empty for no label filtering."
-    }
+    },
+    { key: "type", label: "Resource Type", type: "string", hint: "Optional. Only mapped resources of this type." },
+    otherFiltersParam
   ],
-  output: OUTPUT7,
+  output: OUTPUT6,
   sample: {
     results: [
       {
@@ -4580,7 +3970,11 @@ var findMappedResources = {
     ctx.log("info", "finding mapped resources", { urn: input.urn });
     const client = new CohostClient(ctx);
     const results = await client.request("/rms/urn/search", {
-      query: { urn: input.urn, labels: input.labels === void 0 ? void 0 : JSON.stringify(input.labels) }
+      query: filterQuery(input.filters, {
+        urn: input.urn,
+        type: input.type,
+        labels: input.labels === void 0 ? void 0 : JSON.stringify(input.labels)
+      })
     });
     return { results };
   }
@@ -4588,7 +3982,7 @@ var findMappedResources = {
 var find_mapped_resources_default = findMappedResources;
 
 // actions/resolve-urn.ts
-var OUTPUT8 = [
+var OUTPUT7 = [
   { key: "urn", type: "string", label: "URN" },
   { key: "labels", type: "object", label: "Labels" },
   { key: "resources", type: "array", label: "Resources", items: [{ key: "urn", type: "string", label: "URN" }] }
@@ -4614,7 +4008,7 @@ var resolveUrn = {
       hint: "Optional. system-resource returns only the Cohost records. Empty returns every resource."
     }
   ],
-  output: OUTPUT8,
+  output: OUTPUT7,
   async execute(input, ctx) {
     ctx.log("info", "resolving urn", { urn: input.urn, type: input.type });
     const client = new CohostClient(ctx);
@@ -4742,12 +4136,12 @@ var remove_urn_default = removeUrn;
 
 // actions/sync-object.ts
 var TYPES2 = ["event", "ticket", "order"];
-var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-var isEnvelope = (value) => Object.keys(value).every((k) => k === "type" || k === "urn" || k === "data") && TYPES2.includes(value.type) && typeof value.urn === "string" && value.urn !== "" && isObject2(value.data);
+var isObject3 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var isEnvelope = (value) => Object.keys(value).every((k) => k === "type" || k === "urn" || k === "data") && TYPES2.includes(value.type) && typeof value.urn === "string" && value.urn !== "" && isObject3(value.data);
 var isCohostUrn = (urn) => /^urn:1:[^:]+:cohost-(falcon|puma):/.test(urn);
 var NOT_SYNCED = /* @__PURE__ */ new Set(["EVENT_NOT_SYNCED", "TICKET_NOT_SYNCED"]);
 var ownUrn = (data) => {
-  const urn = isObject2(data.order) ? data.order.urn : data.urn;
+  const urn = isObject3(data.order) ? data.order.urn : data.urn;
   return typeof urn === "string" && urn ? urn : void 0;
 };
 var syncObject = {
@@ -4827,7 +4221,7 @@ var syncObject = {
     }
   ],
   async execute(input, ctx) {
-    if (!isObject2(input.data)) throw new Error("Data must be a JSON object.");
+    if (!isObject3(input.data)) throw new Error("Data must be a JSON object.");
     const { mappedUrnLabels } = input;
     let { type, data, mappedUrn, urn } = input;
     if (mappedUrn !== void 0 && mappedUrn !== "" && typeof mappedUrn !== "string") {
@@ -4845,7 +4239,7 @@ var syncObject = {
       data = data.data;
     }
     if (!TYPES2.includes(type)) throw new Error(`Type must be one of ${TYPES2.join(", ")}.`);
-    if (mappedUrnLabels !== void 0 && !isObject2(mappedUrnLabels)) {
+    if (mappedUrnLabels !== void 0 && !isObject3(mappedUrnLabels)) {
       throw new Error('Mapped URN Labels must be a JSON object, e.g. { "source": "eventbrite" }.');
     }
     if (!urn && !mappedUrn) {
@@ -4872,16 +4266,16 @@ var syncObject = {
       if (!(error instanceof CohostApiError)) throw error;
       const skip = input.skipUnsynced === true && NOT_SYNCED.has(error.code ?? "");
       if (!skip && input.continueOnError !== true) throw error;
-      const { status, code, description: reason, details } = error;
+      const { status, code, description: reason2, details } = error;
       const outcome = {
         action: skip ? "skipped" : "failed",
         changed: [],
         ...skip ? {} : { status },
         code,
-        reason,
+        reason: reason2,
         ...details !== void 0 ? { details } : {}
       };
-      ctx.log("warn", skip ? "skipped: not synced" : "failed, continuing", { type, mappedUrn, urn, status, code, reason });
+      ctx.log("warn", skip ? "skipped: not synced" : "failed, continuing", { type, mappedUrn, urn, status, code, reason: reason2 });
       return {
         type,
         ...mappedUrn ? { mappedUrn } : {},
@@ -4917,7 +4311,7 @@ function generateUrn(resourcePath, context) {
 }
 
 // lib/source-urn.ts
-var isObject3 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var isObject4 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 function resourcePathOf(resourceUri) {
   const invalid = () => new TypeError(`Resource URI: expected a path like /events/1234 or the resource's URL, got ${JSON.stringify(resourceUri)}.`);
   if (typeof resourceUri !== "string" || !resourceUri.trim()) throw invalid();
@@ -4949,19 +4343,19 @@ function encodeSegment(segment) {
 function connectionIdOf(connection) {
   let value = connection;
   if (typeof value === "string") {
-    const text = value.trim();
-    if (!text.startsWith("{")) {
-      if (!text) throw missingConnection();
-      return text;
+    const text3 = value.trim();
+    if (!text3.startsWith("{")) {
+      if (!text3) throw missingConnection();
+      return text3;
     }
     try {
-      value = JSON.parse(text);
+      value = JSON.parse(text3);
     } catch {
       throw missingConnection();
     }
   }
-  if (!isObject3(value)) throw missingConnection();
-  const meta = isObject3(value.meta) ? value.meta : void 0;
+  if (!isObject4(value)) throw missingConnection();
+  const meta = isObject4(value.meta) ? value.meta : void 0;
   for (const candidate of [value.connectionId, meta?.connectionId, value.id]) {
     if (typeof candidate === "string" && candidate.trim()) return candidate.trim();
   }
@@ -5014,6 +4408,2503 @@ var createUrn = {
   }
 };
 var create_urn_default = createUrn;
+
+// actions/channel-operations.ts
+var channel = id("channel", "Sales Channel ID", { hint: "Yours or another company's. See List Selling Channels." });
+var applicationId = id("application", "Application ID");
+var listing = text("listing", "Listing ID", { as: "listingId", in: "query", hint: "Empty for the main listing." });
+var reviewStatus = ["pending", "approved", "rejected"];
+var marketplaceChannel = { ...channel, hint: "See List Channels with Marketplace Channels on." };
+var applicationAnswers = json("answers", "Answers", {
+  as: "fields",
+  required: true,
+  hint: "The channel's application questions, by field key."
+});
+var applicationOutput = [
+  out.s("id", "Application ID"),
+  out.s("eventId", "Event ID"),
+  out.s("channelId", "Channel ID"),
+  out.s("status", "Status")
+];
+var channel_operations_default = [
+  // an event's channels
+  endpoint({
+    key: "list-event-channels",
+    resource: "event-channel",
+    title: "List Event Channels",
+    description: "List the channels an event is on.",
+    endpoint: "GET /events/{event}/channels",
+    params: [eventId],
+    output: [out.a("channelIds", "Channel IDs")]
+  }),
+  endpoint({
+    key: "list-event-listings",
+    resource: "event-channel",
+    title: "List Event Listings",
+    description: "List an event's listings on every channel.",
+    endpoint: "GET /events/{event}/channels/listings",
+    params: [eventId],
+    list: "listings",
+    output: [out.results("Listings")]
+  }),
+  endpoint({
+    key: "add-event-to-channel",
+    resource: "event-channel",
+    title: "Add Event to Channel",
+    description: "Sell an event on a channel.",
+    endpoint: "PUT /events/{event}/channels/{channel}",
+    params: [eventId, channel],
+    output: out.success
+  }),
+  endpoint({
+    key: "remove-event-from-channel",
+    resource: "event-channel",
+    title: "Remove Event from Channel",
+    description: "Stop selling an event on a channel.",
+    endpoint: "DELETE /events/{event}/channels/{channel}",
+    params: [eventId, channel],
+    output: out.success
+  }),
+  endpoint({
+    key: "get-event-channel-settings",
+    resource: "event-channel",
+    title: "Get Event Channel Settings",
+    description: "Fetch an event's name, description, prices and tickets on a channel.",
+    endpoint: "GET /events/{event}/channels/{channel}/customization",
+    params: [eventId, channel, listing],
+    output: [out.o("customization", "Settings")]
+  }),
+  endpoint({
+    key: "update-event-channel-settings",
+    resource: "event-channel",
+    title: "Set Event Channel Settings",
+    description: "Set an event's name, description, prices and tickets on a channel. Replaces what is there.",
+    endpoint: "PUT /events/{event}/channels/{channel}/customization",
+    params: [
+      eventId,
+      channel,
+      json("customization", "Settings", {
+        required: true,
+        hint: "All of them, as Get Event Channel Settings returns them: name, description, fees, pricing, salesEnabled, ticketSelection."
+      }),
+      listing
+    ],
+    output: [out.o("customization", "Settings")]
+  }),
+  endpoint({
+    key: "create-event-listing",
+    resource: "event-channel",
+    title: "Create Event Listing",
+    description: "List an event once more on the same channel, with its own name and prices.",
+    endpoint: "POST /events/{event}/channels/{channel}/listings",
+    params: [eventId, channel, json("customization", "Settings", { hint: "As in Set Event Channel Settings." })],
+    output: []
+  }),
+  endpoint({
+    key: "delete-event-listing",
+    resource: "event-channel",
+    title: "Delete Event Listing",
+    description: "Remove an extra listing of an event.",
+    endpoint: "DELETE /events/{event}/channels/{channel}/listings/{listingId}",
+    params: [eventId, channel, id("listingId", "Listing ID")],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "list-event-applications",
+    resource: "channel-application",
+    title: "List Event Applications",
+    description: "List the channels an event applied to.",
+    endpoint: "GET /events/{event}/channel-applications",
+    params: [eventId, select("status", "Status", reviewStatus)],
+    list: "",
+    output: [out.results("Applications", applicationOutput)]
+  }),
+  endpoint({
+    key: "withdraw-event-application",
+    resource: "channel-application",
+    title: "Withdraw Event Application",
+    description: "Withdraw an event's application to a channel.",
+    endpoint: "DELETE /events/{event}/channel-applications/{application}",
+    params: [eventId, applicationId],
+    output: out.deleted
+  }),
+  // channels you sell on
+  endpoint({
+    key: "list-selling-channels",
+    resource: "selling-channel",
+    title: "List Selling Channels",
+    description: "List the channels your events can sell on, yours and others'.",
+    endpoint: "GET /company/selling-channels",
+    list: "",
+    output: [out.results("Channels")]
+  }),
+  endpoint({
+    key: "get-selling-channel",
+    resource: "selling-channel",
+    title: "Get Selling Channel",
+    description: "Fetch another company's channel you sell on, with your settings for it.",
+    endpoint: "GET /company/selling-channels/{channel}",
+    params: [channel],
+    output: []
+  }),
+  endpoint({
+    key: "set-channel-sell-all",
+    resource: "selling-channel",
+    title: "Sell All Events on Channel",
+    description: "Offer every event of yours on another company's channel, new ones too, or stop.",
+    endpoint: "PUT /company/selling-channels/{channel}/sell-all",
+    params: [
+      channel,
+      flag("enabled", "Sell All Events", { required: true, default: true }),
+      text("contactEmail", "Contact Email"),
+      longText("message", "Message to the Channel")
+    ],
+    output: []
+  }),
+  endpoint({
+    key: "get-channel-fee-policies",
+    resource: "selling-channel",
+    title: "Get Channel Fee Policies",
+    description: "Fetch who pays which fees on a channel you sell on.",
+    endpoint: "GET /company/selling-channels/{channel}/fee-policies",
+    params: [channel],
+    output: []
+  }),
+  endpoint({
+    key: "set-channel-fee-policies",
+    resource: "selling-channel",
+    title: "Set Channel Fee Policies",
+    description: "Set who pays which fees on a channel you sell on. Replaces what is there.",
+    endpoint: "PUT /company/selling-channels/{channel}/fee-policies",
+    params: [channel, json("feePolicies", "Fee Policies", { required: true, hint: 'Every fee by ID, on, off or optional: { "fee-id": "on" }.' })],
+    output: []
+  }),
+  endpoint({
+    key: "get-channel-pricing",
+    resource: "selling-channel",
+    title: "Get Channel Pricing",
+    description: "Fetch your default pricing on a channel you sell on.",
+    endpoint: "GET /company/selling-channels/{channel}/pricing",
+    params: [channel],
+    output: []
+  }),
+  endpoint({
+    key: "set-channel-pricing",
+    resource: "selling-channel",
+    title: "Set Channel Pricing",
+    description: "Set your default pricing on a channel you sell on. Replaces what is there.",
+    endpoint: "PUT /company/selling-channels/{channel}/pricing",
+    params: [channel, json("pricing", "Pricing", { required: true, hint: '{ "formulaId": "\u2026" } or { "markupPercent": 10 }' })],
+    output: []
+  }),
+  // channels you own
+  endpoint({
+    key: "list-channel-stats",
+    resource: "channel",
+    title: "List Channel Stats",
+    description: "List sales figures for each channel you own.",
+    endpoint: "GET /company/sales-channels/stats",
+    list: "",
+    output: [out.results("Channels")]
+  }),
+  endpoint({
+    key: "get-channel-overview",
+    resource: "channel",
+    title: "Get Channel Overview",
+    description: "Fetch the figures of one channel you own.",
+    endpoint: "GET /company/sales-channels/{channelId}/overview",
+    params: [channelId],
+    output: []
+  }),
+  endpoint({
+    key: "list-channel-organizers",
+    resource: "channel",
+    title: "List Channel Organizers",
+    description: "List the organizers selling on a channel you own.",
+    endpoint: "GET /company/sales-channels/{channelId}/organizers",
+    params: [channelId, multi("status", "Status", ["listed", "delisted"]), ...limitOffset(100)],
+    list: "items",
+    output: [out.results("Organizers"), out.n("total", "Total")]
+  }),
+  endpoint({
+    key: "update-channel-organizer",
+    resource: "channel",
+    title: "Update Channel Organizer",
+    description: "Show or hide an organizer on a channel you own.",
+    endpoint: "PATCH /company/sales-channels/{channelId}/organizers/{organizer}",
+    params: [
+      channelId,
+      id("organizer", "Organizer ID"),
+      select("status", "Status", ["listed", "delisted"], { required: true, default: "listed" })
+    ],
+    output: []
+  }),
+  endpoint({
+    key: "remove-channel-organizer",
+    resource: "channel",
+    title: "Remove Channel Organizer",
+    description: "Remove an organizer from a channel you own.",
+    endpoint: "DELETE /company/sales-channels/{channelId}/organizers/{organizer}",
+    params: [channelId, id("organizer", "Organizer ID")],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "set-channel-listing-meta",
+    resource: "channel",
+    title: "Set Channel Listing Tags",
+    description: "Set the tags and meta of an event on a channel you own.",
+    endpoint: "PUT /company/sales-channels/{channelId}/events/{event}/listing/meta",
+    params: [channelId, eventId, text("tags", "Tags", { format: "list", hint: "Comma-separated." }), json("meta", "Meta")],
+    output: []
+  }),
+  endpoint({
+    key: "list-channel-applications",
+    resource: "channel-application",
+    title: "List Channel Applications",
+    description: "List the applications to a channel you own.",
+    endpoint: "GET /company/sales-channels/{channelId}/applications",
+    params: [channelId, select("status", "Status", reviewStatus)],
+    list: "",
+    output: [out.results("Applications", applicationOutput)]
+  }),
+  endpoint({
+    key: "get-channel-application",
+    resource: "channel-application",
+    title: "Get Channel Application",
+    description: "Fetch one application to a channel you own.",
+    endpoint: "GET /company/sales-channels/{channelId}/applications/{application}",
+    params: [channelId, applicationId],
+    output: applicationOutput
+  }),
+  endpoint({
+    key: "apply-to-channel",
+    resource: "channel-application",
+    title: "Apply to Channel",
+    description: "Ask another company's channel to sell an event of yours.",
+    endpoint: "POST /company/sales-channels/{channel}/applications",
+    params: [
+      marketplaceChannel,
+      { ...eventId, as: "eventId" },
+      applicationAnswers,
+      text("tags", "Tags", { format: "list", hint: "Comma-separated." })
+    ],
+    output: applicationOutput
+  }),
+  endpoint({
+    key: "apply-events-to-channel",
+    resource: "channel-application",
+    title: "Apply Several Events to Channel",
+    description: "Ask another company's channel to sell several events, when it takes them together.",
+    endpoint: "POST /company/sales-channels/{channel}/applications/bulk",
+    params: [
+      marketplaceChannel,
+      id("events", "Events", { as: "eventIds", format: "list", hint: "Event IDs, comma-separated." }),
+      applicationAnswers,
+      text("tags", "Tags", { format: "list", hint: "Comma-separated." })
+    ],
+    output: []
+  }),
+  endpoint({
+    key: "approve-channel-applications",
+    resource: "channel-application",
+    title: "Approve Channel Applications",
+    description: "Approve one or more applications to a channel you own.",
+    endpoint: "POST /company/sales-channels/{channelId}/applications/approve",
+    params: [
+      channelId,
+      id("applications", "Application IDs", { as: "applicationIds", format: "list", hint: "Comma-separated." }),
+      longText("note", "Note")
+    ],
+    idempotent: true,
+    output: []
+  }),
+  endpoint({
+    key: "review-channel-application",
+    resource: "channel-application",
+    title: "Review Channel Application",
+    description: "Accept, reject or block an application to a channel you own.",
+    endpoint: "PATCH /company/sales-channels/{channelId}/applications/{application}",
+    params: [
+      channelId,
+      applicationId,
+      select("status", "Decision", [["accepted", "Accept"], ["rejected", "Reject"], ["blocked", "Block"]], {
+        required: true,
+        default: "accepted"
+      }),
+      longText("rejectionReason", "Reason", { hint: "Shown to the organizer." }),
+      flag("allowReapplication", "Let Them Apply Again"),
+      longText("note", "Note")
+    ],
+    output: applicationOutput
+  }),
+  endpoint({
+    key: "delete-channel-application",
+    resource: "channel-application",
+    title: "Delete Channel Application",
+    description: "Delete an application to a channel you own.",
+    endpoint: "DELETE /company/sales-channels/{channelId}/applications/{application}",
+    params: [channelId, applicationId],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "list-approval-passes",
+    resource: "channel-application",
+    title: "List Approval Passes",
+    description: "List the organizers whose events a channel you own approves automatically.",
+    endpoint: "GET /company/sales-channels/{channelId}/approval-passes",
+    params: [channelId],
+    list: "",
+    output: [out.results("Organizers")]
+  }),
+  endpoint({
+    key: "set-approval-pass",
+    resource: "channel-application",
+    title: "Set Approval Pass",
+    description: "Approve an organizer's events automatically on a channel you own, or stop.",
+    endpoint: "PUT /company/sales-channels/{channelId}/approval-passes/{company}",
+    params: [
+      channelId,
+      id("company", "Organizer's Company ID"),
+      flag("enabled", "Approve Automatically", { required: true, default: true }),
+      flag("approvePending", "Approve Waiting Applications Too")
+    ],
+    output: []
+  })
+];
+
+// actions/company-operations.ts
+var reportId = id("report", "Report ID");
+var webhookId = id("webhook", "Webhook ID");
+var assetId = id("asset", "File ID");
+var reportOutput = [
+  out.s("id", "Report ID"),
+  out.s("name", "Name"),
+  out.s("type", "Type"),
+  out.o("filters", "Filters"),
+  out.s("description", "Description")
+];
+var webhookOutput = [
+  out.s("id", "Webhook ID"),
+  out.s("name", "Name"),
+  out.s("url", "URL"),
+  out.a("events", "Events"),
+  out.s("status", "Status")
+];
+var assetOutput = [out.s("id", "File ID"), out.s("name", "Name"), out.s("url", "URL"), out.s("parentUrn", "Belongs to")];
+var WEBHOOK_EVENTS = [
+  "order.created",
+  "order.updated",
+  "order.placed",
+  "order.changed",
+  "order.confirmation-requested",
+  "order.refunded",
+  "order.refund-requested",
+  "order.balance-due",
+  "order.balance-paid",
+  "offering.created",
+  "offering.updated",
+  "offering.changed",
+  "offering.deleted",
+  "event.created",
+  "event.updated",
+  "event.changed",
+  "event.deleted",
+  "event.published",
+  "attendee.created",
+  "attendee.deleted",
+  "attendee.checked_in",
+  "attendee.ticket-issued",
+  "payment.completed",
+  "payment.failed",
+  "refund.processed",
+  "cartSession.abandoned",
+  "form.submitted",
+  "form.accepted",
+  "form.changes_requested",
+  "channelEvent.listed",
+  "channelEvent.changed",
+  "channelEvent.unlisted"
+].map((e) => [e, e]);
+var company_operations_default = [
+  endpoint({
+    key: "search",
+    resource: "search",
+    title: "Search Everything",
+    description: "Search events, orders, tickets, carts and group purchases at once.",
+    endpoint: "GET /search",
+    params: [
+      id("search", "Search", { as: "q" }),
+      multi(
+        "types",
+        "Look In",
+        [["event", "Events"], ["order", "Orders"], ["offering", "Tickets"], ["cart_session", "Carts"], [
+          "purchase_group",
+          "Group purchases"
+        ]],
+        { hint: "Empty: events, orders and tickets." }
+      ),
+      ...limitOffset(100)
+    ],
+    list: "results",
+    output: [out.results("Results"), out.n("total", "Total"), out.o("countsByEntityType", "How many of each")]
+  }),
+  // reports
+  endpoint({
+    key: "list-reports",
+    resource: "report",
+    title: "List Reports",
+    description: "List your saved reports.",
+    endpoint: "GET /reports",
+    params: [text("type", "Type")],
+    list: "",
+    output: [out.results("Reports", reportOutput)]
+  }),
+  endpoint({
+    key: "get-report",
+    resource: "report",
+    title: "Get Report",
+    description: "Fetch one saved report.",
+    endpoint: "GET /reports/{report}",
+    params: [reportId],
+    output: reportOutput
+  }),
+  endpoint({
+    key: "create-report",
+    resource: "report",
+    title: "Create Report",
+    description: "Save a report.",
+    endpoint: "POST /reports",
+    params: [
+      id("name", "Name"),
+      id("type", "Type", { hint: "As List Reports shows it." }),
+      json("filters", "Filters", { required: true, default: {} }),
+      longText("description", "Description")
+    ],
+    output: reportOutput
+  }),
+  endpoint({
+    key: "update-report",
+    resource: "report",
+    title: "Update Report",
+    description: "Change a saved report.",
+    endpoint: "PATCH /reports/{report}",
+    params: [reportId, text("name", "Name"), text("type", "Type"), json("filters", "Filters"), longText("description", "Description")],
+    output: reportOutput
+  }),
+  endpoint({
+    key: "delete-report",
+    resource: "report",
+    title: "Delete Report",
+    description: "Delete a saved report.",
+    endpoint: "DELETE /reports/{report}",
+    params: [reportId],
+    output: out.deleted
+  }),
+  // webhooks
+  endpoint({
+    key: "list-webhooks",
+    resource: "webhook",
+    title: "List Webhooks",
+    description: "List your webhooks. This app's triggers appear here too.",
+    endpoint: "GET /webhooks",
+    list: "",
+    output: [out.results("Webhooks", webhookOutput)]
+  }),
+  endpoint({
+    key: "get-webhook",
+    resource: "webhook",
+    title: "Get Webhook",
+    description: "Fetch one webhook.",
+    endpoint: "GET /webhooks/{webhook}",
+    params: [webhookId],
+    omit: ["secret"],
+    output: webhookOutput
+  }),
+  endpoint({
+    key: "create-webhook",
+    resource: "webhook",
+    title: "Create Webhook",
+    description: "Have Cohost call a URL when something happens. To start a workflow, use a trigger instead.",
+    endpoint: "POST /webhooks",
+    params: [
+      id("name", "Name"),
+      id("url", "URL"),
+      multi("events", "Events", WEBHOOK_EVENTS, { required: true, default: ["order.placed"] }),
+      json("aggregate", "Combine", { advanced: true, hint: '{ "by": "resource", "windowSeconds": 60 }' }),
+      json("metadata", "Meta", { advanced: true })
+    ],
+    output: webhookOutput
+  }),
+  endpoint({
+    key: "update-webhook",
+    resource: "webhook",
+    title: "Update Webhook",
+    description: "Change a webhook, or turn it on or off.",
+    endpoint: "PATCH /webhooks/{webhook}",
+    params: [
+      webhookId,
+      text("name", "Name"),
+      text("url", "URL"),
+      multi("events", "Events", WEBHOOK_EVENTS),
+      select("status", "Status", ["active", "inactive"]),
+      json("aggregate", "Combine", { advanced: true, hint: '{ "by": "resource", "windowSeconds": 60 }' }),
+      json("metadata", "Meta", { advanced: true })
+    ],
+    omit: ["secret"],
+    output: webhookOutput
+  }),
+  endpoint({
+    key: "delete-webhook",
+    resource: "webhook",
+    title: "Delete Webhook",
+    description: "Delete a webhook.",
+    endpoint: "DELETE /webhooks/{webhook}",
+    params: [webhookId],
+    omit: ["secret"],
+    output: out.deleted
+  }),
+  // files
+  endpoint({
+    key: "list-assets",
+    resource: "asset",
+    title: "List Files",
+    description: "List your company's images and files.",
+    endpoint: "GET /company/assets",
+    params: [text("parentUrn", "Belongs To", { hint: "The URN of an event, ticket, \u2026" })],
+    list: "",
+    output: [out.results("Files", assetOutput)]
+  }),
+  endpoint({
+    key: "get-asset",
+    resource: "asset",
+    title: "Get File",
+    description: "Fetch one file's details.",
+    endpoint: "GET /company/assets/{asset}",
+    params: [assetId],
+    output: assetOutput
+  }),
+  endpoint({
+    key: "upload-asset",
+    resource: "asset",
+    title: "Upload File from URL",
+    description: "Copy a file from a URL into Cohost.",
+    endpoint: "POST /media/upload-url",
+    params: [
+      id("url", "File URL"),
+      select("uploadType", "Kind", [["assets", "Image"], ["flyers", "Flyer"], ["docs", "Document"], ["user-content", "User content"]], {
+        required: true,
+        default: "assets"
+      }),
+      flag("makePublic", "Public"),
+      text("path", "Folder", { advanced: true }),
+      json("metadata", "Meta", { advanced: true })
+    ],
+    output: []
+  }),
+  endpoint({
+    key: "delete-asset",
+    resource: "asset",
+    title: "Delete File",
+    description: "Delete a file.",
+    endpoint: "DELETE /company/assets/{asset}",
+    params: [assetId],
+    output: out.deleted
+  }),
+  // company
+  endpoint({
+    key: "get-company",
+    resource: "company",
+    title: "Get Company",
+    description: "Fetch your company.",
+    endpoint: "GET /company",
+    output: [out.s("id", "Company ID"), out.s("name", "Name"), out.s("created", "Created"), out.s("changed", "Changed")]
+  }),
+  endpoint({
+    key: "list-team",
+    resource: "company",
+    title: "List Team",
+    description: "List the people on your team.",
+    endpoint: "GET /company/team",
+    list: "",
+    output: [out.results("People")]
+  }),
+  endpoint({
+    key: "list-team-invites",
+    resource: "company",
+    title: "List Team Invites",
+    description: "List the people invited to your team who have not joined yet.",
+    endpoint: "GET /company/team/pending",
+    list: "",
+    output: [out.results("Invites")]
+  }),
+  endpoint({
+    key: "list-invoices",
+    resource: "company",
+    title: "List Invoices",
+    description: "List your company's invoices.",
+    endpoint: "GET /company/invoices",
+    list: "",
+    output: [out.results("Invoices")]
+  }),
+  endpoint({
+    key: "get-invoice",
+    resource: "company",
+    title: "Get Invoice",
+    description: "Fetch one invoice.",
+    endpoint: "GET /company/invoices/{invoice}",
+    params: [id("invoice", "Invoice ID")],
+    output: []
+  }),
+  endpoint({
+    key: "list-company-docs",
+    resource: "company",
+    title: "List Company Documents",
+    description: "List your company's documents.",
+    endpoint: "GET /company/docs",
+    list: "",
+    output: [out.results("Documents")]
+  })
+];
+
+// actions/contacts.ts
+var contactId = id("contact", "Contact ID");
+var contactFields = [
+  text("email", "Email", { row: "reach" }),
+  text("phone", "Phone", { row: "reach" }),
+  text("first", "First Name", { row: "name" }),
+  text("last", "Last Name", { row: "name" }),
+  longText("notes", "Notes"),
+  flag("emailConsent", "Agreed to Email"),
+  flag("smsConsent", "Agreed to Texts"),
+  text("birthdate", "Birthdate", { advanced: true, hint: "YYYY-MM-DD." }),
+  text("gender", "Gender", { advanced: true }),
+  text("timezone", "Timezone", { advanced: true, hint: "e.g. America/New_York." }),
+  json("address", "Address", { advanced: true })
+];
+var contactOutput = [
+  out.s("id", "Contact ID"),
+  out.s("name", "Name"),
+  out.s("first", "First name"),
+  out.s("last", "Last name"),
+  out.s("email", "Email"),
+  out.s("phone", "Phone"),
+  out.s("status", "Status"),
+  out.b("emailConsent", "Agreed to email"),
+  out.b("smsConsent", "Agreed to texts")
+];
+var contacts_default = [
+  endpoint({
+    key: "list-contacts",
+    resource: "contact",
+    title: "List Contacts",
+    description: "List or search your company's contacts.",
+    endpoint: "GET /company/contacts",
+    params: [
+      text("search", "Search", { as: "q", hint: "Name, email or phone." }),
+      select("status", "Status", ["active", "archived", "all"], { row: "kind" }),
+      select("source", "Source", ["order", ["manual", "Added by hand"], "import"], { row: "kind" }),
+      text("fromChannel", "Sales Channel ID", { advanced: true, as: "channelId", hint: "Only people who bought through it." }),
+      flag("emailConsent", "Agreed to Email", { advanced: true }),
+      flag("smsConsent", "Agreed to Texts", { advanced: true }),
+      integer("limit", "Page Size", { hint: "1 to 200.", validation: { integer: true, min: 1, max: 200 } }),
+      cursor
+    ],
+    list: "items",
+    output: [out.results("Contacts", contactOutput), out.nextCursor]
+  }),
+  endpoint({
+    key: "get-contact",
+    resource: "contact",
+    title: "Get Contact",
+    description: "Fetch one contact.",
+    endpoint: "GET /company/contacts/{contact}",
+    params: [contactId],
+    output: contactOutput
+  }),
+  endpoint({
+    key: "create-contact",
+    resource: "contact",
+    title: "Create Contact",
+    description: "Add a contact. An email or a phone is required.",
+    endpoint: "POST /company/contacts",
+    params: contactFields,
+    otherFields: true,
+    output: contactOutput
+  }),
+  endpoint({
+    key: "update-contact",
+    resource: "contact",
+    title: "Update Contact",
+    description: "Change a contact's details. Fields left empty stay as they are.",
+    endpoint: "PATCH /company/contacts/{contact}",
+    params: [contactId, ...contactFields, select("status", "Status", ["active", "archived"])],
+    otherFields: true,
+    output: contactOutput
+  }),
+  endpoint({
+    key: "delete-contact",
+    resource: "contact",
+    title: "Archive Contact",
+    description: "Archive a contact. Set its status back to active to restore it.",
+    endpoint: "DELETE /company/contacts/{contact}",
+    params: [contactId],
+    output: contactOutput
+  }),
+  endpoint({
+    key: "list-contact-orders",
+    resource: "contact",
+    title: "List Contact Orders",
+    description: "List a contact's orders.",
+    endpoint: "GET /company/contacts/{contact}/orders",
+    params: [
+      contactId,
+      integer("limit", "Limit", { hint: "1 to 500.", validation: { integer: true, min: 1, max: 500 } })
+    ],
+    list: "",
+    output: [out.results("Orders")]
+  }),
+  endpoint({
+    key: "import-contacts",
+    resource: "contact",
+    title: "Import Contacts",
+    description: "Add or update up to 500 contacts at once.",
+    endpoint: "POST /company/contacts/import",
+    params: [json("contacts", "Contacts", { required: true, hint: 'A list: [{ "email": "\u2026", "first": "\u2026", "last": "\u2026" }].' })],
+    output: []
+  })
+];
+
+// actions/event-operations.ts
+var instanceId = id("instance", "Instance ID");
+var tableId = id("table", "Table ID");
+var costId = id("costComponent", "Fee ID");
+var period = [
+  datetime("start", "Start", { required: true, row: "dates" }),
+  datetime("end", "End", { required: true, row: "dates" })
+];
+var costComponentFields = [
+  id("name", "Name"),
+  select("bucket", "Kind", ["fee", "tax", "delivery", ["item", "Part of the ticket price"]], { required: true, default: "fee" }),
+  select("base", "Charged Per", [["order", "Order"], ["item", "Ticket"]], { required: true, default: "order" }),
+  json("ops", "Amount", {
+    required: true,
+    hint: 'Steps applied in order. $2.50: [{ "op": "+", "value": 250 }] (cents). 10%: [{ "op": "*", "value": 0.1 }].'
+  }),
+  select("payer", "Paid By", [["attendee", "Buyer"], "organizer"], { required: true, default: "attendee", row: "who" }),
+  select("recipient", "Goes To", ["organizer", "platform", "tax"], { required: true, default: "organizer", row: "who" }),
+  text("currency", "Currency", { advanced: true, hint: "e.g. USD. Empty for any." }),
+  flag("enabled", "On", { advanced: true }),
+  json("rules", "Rules", { advanced: true, hint: "When it applies." })
+];
+var costComponentOutput = [
+  out.s("id", "Fee ID"),
+  out.s("name", "Name"),
+  out.s("bucket", "Kind"),
+  out.s("base", "Charged per"),
+  out.s("payer", "Paid by"),
+  out.s("recipient", "Goes to"),
+  out.s("currency", "Currency"),
+  out.b("enabled", "On"),
+  out.a("ops", "Amount")
+];
+var optional = ({ required: _r, default: _d, ...p }) => p;
+var newCostComponent = (fields) => ({
+  costComponent: { currency: "*", rules: [], ...fields }
+});
+var asCostComponent = (costComponent) => ({ costComponent });
+var event_operations_default = [
+  endpoint({
+    key: "delete-event",
+    resource: "event",
+    title: "Delete Event",
+    description: "Delete an event. A series needs a choice about its instances.",
+    endpoint: "DELETE /events/{event}",
+    params: [
+      eventId,
+      flag("cascade", "Delete Its Instances Too", { in: "query", hint: "For a series. Use this or the next one." }),
+      flag("orphan", "Keep Its Instances", { in: "query", hint: "For a series: they become events of their own." })
+    ],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "clone-event",
+    resource: "event",
+    title: "Clone Event",
+    description: "Copy an event to a new date.",
+    endpoint: "POST /events/{event}/clone",
+    params: [
+      eventId,
+      ...period,
+      flag("includeTickets", "Copy Tickets", { default: true }),
+      flag("includePricing", "Copy Pricing", { default: true, advanced: true }),
+      flag("includeCostComponents", "Copy Fees", { default: true, advanced: true }),
+      flag("includeDescription", "Copy Description", { default: true, advanced: true }),
+      flag("includeLocation", "Copy Location", { default: true, advanced: true }),
+      flag("includeSettings", "Copy Settings", { default: true, advanced: true }),
+      flag("includeProxyTickets", "Copy Proxy Tickets", { advanced: true })
+    ],
+    shape: ({ start, end, ...config }) => ({ start, end, config }),
+    output: [out.s("id", "New event ID")]
+  }),
+  endpoint({
+    key: "set-event-location",
+    resource: "event",
+    title: "Set Event Location",
+    description: "Set an event's location from a Google place.",
+    endpoint: "POST /events/{event}/set-location",
+    params: [eventId, id("placeId", "Google Place ID")],
+    idempotent: true,
+    output: [out.o("location", "Location")]
+  }),
+  endpoint({
+    key: "get-event-stats",
+    resource: "event",
+    title: "Get Series Stats",
+    description: "Fetch the totals of an event series. Works for a series only.",
+    endpoint: "GET /events/{event}/stats",
+    params: [eventId],
+    output: []
+  }),
+  endpoint({
+    key: "get-event-trends",
+    resource: "event",
+    title: "Get Series Trends",
+    description: "Fetch a series' revenue or attendance over time. Works for a series only.",
+    endpoint: "GET /events/{event}/analytics/trends",
+    params: [
+      eventId,
+      select("metric", "Metric", ["revenue", "attendance"], { row: "trend" }),
+      select("period", "Period", ["weekly", "monthly"], { row: "trend" })
+    ],
+    output: []
+  }),
+  // instances
+  endpoint({
+    key: "create-event-series",
+    resource: "event-instance",
+    title: "Create Event Series",
+    description: "Create an event that repeats.",
+    endpoint: "POST /events/series",
+    params: [
+      id("name", "Name"),
+      id("summary", "Summary"),
+      ...period,
+      id("tz", "Timezone", { hint: "e.g. America/New_York." }),
+      id("companyId", "Company ID", { hint: "See Get Company." }),
+      id("organizer", "Organizer (ID or URN)", { as: "organizerId", collection: "organizers" }),
+      text("currency", "Currency", { hint: "e.g. USD." })
+    ],
+    otherFields: true,
+    // The API checks a series against the stored event's schema, so it wants these spelled out.
+    shape: (event) => ({
+      event: {
+        id: crypto.randomUUID().replaceAll("-", ""),
+        appId: "cohost",
+        locale: "en-US",
+        currency: "USD",
+        status: "draft",
+        isSeries: true,
+        meta: { series: {} },
+        ...event
+      }
+    }),
+    output: [out.s("id", "Series event ID")]
+  }),
+  endpoint({
+    key: "list-event-instances",
+    resource: "event-instance",
+    title: "List Event Instances",
+    description: "List the dates of an event series.",
+    endpoint: "GET /events/{event}/instances",
+    params: [eventId, text("status", "Status"), ...limitOffset(100)],
+    list: "results",
+    output: [
+      out.results("Instances", [
+        out.s("id", "Event ID"),
+        out.s("name", "Name"),
+        out.s("start", "Start"),
+        out.s("end", "End"),
+        out.s("status", "Status")
+      ]),
+      ...out.pagination
+    ]
+  }),
+  endpoint({
+    key: "get-event-instance",
+    resource: "event-instance",
+    title: "Get Event Instance",
+    description: "Fetch one date of an event series.",
+    endpoint: "GET /events/{event}/instances/{instance}",
+    params: [eventId, instanceId],
+    output: [out.s("id", "Event ID"), out.s("name", "Name"), out.s("start", "Start"), out.s("end", "End")]
+  }),
+  endpoint({
+    key: "create-event-instance",
+    resource: "event-instance",
+    title: "Create Event Instance",
+    description: "Add a date to an event series.",
+    endpoint: "POST /events/{event}/instances",
+    params: [eventId, ...period],
+    output: [out.s("id", "New event ID")]
+  }),
+  endpoint({
+    key: "create-event-instances",
+    resource: "event-instance",
+    title: "Create Event Instances",
+    description: "Add several dates to an event series at once.",
+    endpoint: "POST /events/{event}/instances/bulk",
+    params: [eventId, json("instances", "Dates", { required: true, hint: '[{ "start": "\u2026", "end": "\u2026" }], in UTC.' })],
+    output: [out.n("created", "Dates added"), out.a("ids", "New event IDs")]
+  }),
+  endpoint({
+    key: "update-event-instance",
+    resource: "event-instance",
+    title: "Update Event Instance",
+    description: "Change one date of a series without touching the others.",
+    endpoint: "PATCH /events/{event}/instances/{instance}",
+    params: [eventId, instanceId, json("patch", "Fields to Change", { required: true, hint: '{ "name": "\u2026" }' })],
+    shape: ({ patch }) => patch,
+    output: [out.b("updated", "Updated")]
+  }),
+  endpoint({
+    key: "revert-event-instance",
+    resource: "event-instance",
+    title: "Revert Event Instance",
+    description: "Make fields of one date follow the series again.",
+    endpoint: "POST /events/{event}/instances/{instance}/revert",
+    params: [eventId, instanceId, id("fields", "Fields", { format: "list", hint: "Comma-separated, e.g. name,flyer." })],
+    idempotent: true,
+    output: out.success
+  }),
+  endpoint({
+    key: "delete-event-instance",
+    resource: "event-instance",
+    title: "Delete Event Instance",
+    description: "Delete one date of an event series.",
+    endpoint: "DELETE /events/{event}/instances/{instance}",
+    params: [eventId, instanceId],
+    output: out.deleted.slice(0, 1)
+  }),
+  // tables
+  endpoint({
+    key: "list-event-tables",
+    resource: "table",
+    title: "List Event Tables",
+    description: "List the tables of an event.",
+    endpoint: "GET /events/{event}/tables",
+    params: [eventId],
+    list: "",
+    output: [out.results("Tables")]
+  }),
+  endpoint({
+    key: "get-event-table",
+    resource: "table",
+    title: "Get Event Table",
+    description: "Fetch one table.",
+    endpoint: "GET /events/{event}/tables/{table}",
+    params: [eventId, tableId],
+    output: [out.s("id", "Table ID"), out.s("section", "Section"), out.n("capacity", "Seats"), out.b("active", "Active")]
+  }),
+  endpoint({
+    key: "create-event-table",
+    resource: "table",
+    title: "Create Event Table",
+    description: "Add a table to an event.",
+    endpoint: "POST /events/{event}/tables",
+    params: [
+      eventId,
+      id("id", "New Table ID", { hint: "Your own, unique in the event: lowercase letters, numbers, - and _, e.g. a1." }),
+      id("section", "Section"),
+      integer("capacity", "Seats", { required: true }),
+      text("label", "Label"),
+      text("ticketTypeId", "Ticket ID", { hint: "The ticket that sells it." }),
+      flag("active", "Active", { default: true, advanced: true })
+    ],
+    otherFields: true,
+    shape: (table) => ({
+      table: {
+        active: true,
+        allowedGroupings: [],
+        availableGroupings: [],
+        availableGroupSizes: [],
+        confirmedCommittedSeats: 0,
+        softCommittedSeats: 0,
+        ...table
+      }
+    }),
+    output: []
+  }),
+  endpoint({
+    key: "update-event-table",
+    resource: "table",
+    title: "Update Event Table",
+    description: "Change a table.",
+    endpoint: "PATCH /events/{event}/tables/{table}",
+    params: [
+      eventId,
+      tableId,
+      text("section", "Section"),
+      integer("capacity", "Seats"),
+      text("label", "Label"),
+      text("ticketTypeId", "Ticket ID"),
+      flag("active", "Active", { advanced: true })
+    ],
+    otherFields: true,
+    replaces: true,
+    shape: (table) => ({ table }),
+    output: []
+  }),
+  endpoint({
+    key: "delete-event-table",
+    resource: "table",
+    title: "Delete Event Table",
+    description: "Delete a table.",
+    endpoint: "DELETE /events/{event}/tables/{table}",
+    params: [eventId, tableId],
+    output: out.deleted
+  }),
+  // fees
+  endpoint({
+    key: "list-event-fees",
+    resource: "fee",
+    title: "List Event Fees",
+    description: "List the fees and taxes of an event.",
+    endpoint: "GET /events/{event}/cost-components",
+    params: [eventId],
+    list: "",
+    output: [out.results("Fees", costComponentOutput)]
+  }),
+  endpoint({
+    key: "get-event-fee",
+    resource: "fee",
+    title: "Get Event Fee",
+    description: "Fetch one fee or tax of an event.",
+    endpoint: "GET /events/{event}/cost-components/{costComponent}",
+    params: [eventId, costId],
+    output: costComponentOutput
+  }),
+  endpoint({
+    key: "create-event-fee",
+    resource: "fee",
+    title: "Create Event Fee",
+    description: "Add a fee or tax to an event. Orders already placed are not charged.",
+    endpoint: "POST /events/{event}/cost-components",
+    params: [eventId, ...costComponentFields],
+    otherFields: true,
+    shape: newCostComponent,
+    output: costComponentOutput
+  }),
+  endpoint({
+    key: "attach-event-fee",
+    resource: "fee",
+    title: "Attach Fee to Event",
+    description: "Use one of your company's fees on an event.",
+    endpoint: "POST /events/{event}/cost-components/{costComponent}/attach",
+    params: [eventId, costId],
+    idempotent: true,
+    output: []
+  }),
+  endpoint({
+    key: "update-event-fee",
+    resource: "fee",
+    title: "Update Event Fee",
+    description: "Change a fee or tax of an event.",
+    endpoint: "PATCH /events/{event}/cost-components/{costComponent}",
+    params: [eventId, costId, ...costComponentFields.map(optional)],
+    otherFields: true,
+    shape: asCostComponent,
+    output: costComponentOutput
+  }),
+  endpoint({
+    key: "delete-event-fee",
+    resource: "fee",
+    title: "Delete Event Fee",
+    description: "Remove a fee or tax from an event.",
+    endpoint: "DELETE /events/{event}/cost-components/{costComponent}",
+    params: [eventId, costId],
+    output: out.deleted
+  }),
+  // ticket pricing
+  endpoint({
+    key: "reorder-event-tickets",
+    resource: "ticket",
+    title: "Reorder Event Tickets",
+    description: "Set the order tickets are shown in.",
+    endpoint: "PATCH /events/{event}/tickets/reorder",
+    params: [eventId, json("tickets", "Order", { required: true, hint: '[{ "id": "\u2026", "sorting": 1 }]' })],
+    output: []
+  }),
+  endpoint({
+    key: "get-ticket-current-price",
+    resource: "ticket-pricing",
+    title: "Get Ticket Current Price",
+    description: "Fetch what a ticket costs right now, after any price schedule.",
+    endpoint: "GET /events/{event}/tickets/{ticket}/current-price",
+    params: [eventId, ticketId],
+    output: [out.s("price", "Price now"), out.s("model", "Pricing model"), out.n("offset", "Added to the base price")]
+  }),
+  endpoint({
+    key: "get-ticket-pricing",
+    resource: "ticket-pricing",
+    title: "Get Ticket Pricing",
+    description: "Fetch how a ticket's price changes over time.",
+    endpoint: "GET /events/{event}/tickets/{ticket}/pricing",
+    params: [eventId, ticketId],
+    output: []
+  }),
+  endpoint({
+    key: "set-ticket-pricing",
+    resource: "ticket-pricing",
+    title: "Set Ticket Pricing",
+    description: "Set how a ticket's price changes over time.",
+    endpoint: "POST /events/{event}/tickets/{ticket}/pricing",
+    params: [
+      eventId,
+      ticketId,
+      select("model", "Model", [["LADDER", "Ladder"], ["TIME", "Time"], ["VELOCITY", "Sales speed"], ["TIERED", "Tiered"]]),
+      json("config", "Settings", { hint: `The model's settings. Ladder: { "tranches": [{ "quantity": 50, "offset": 0 }, { "quantity": 50, "offset": 500 }] }, offsets in cents.` }),
+      text("sourceUrn", "Source URN", { advanced: true })
+    ],
+    idempotent: true,
+    output: []
+  }),
+  endpoint({
+    key: "delete-ticket-pricing",
+    resource: "ticket-pricing",
+    title: "Delete Ticket Pricing",
+    description: "Remove a ticket's price schedule. It keeps its base price.",
+    endpoint: "DELETE /events/{event}/tickets/{ticket}/pricing",
+    params: [eventId, ticketId],
+    output: out.success
+  }),
+  endpoint({
+    key: "bump-ticket-price",
+    resource: "ticket-pricing",
+    title: "Bump Ticket Price",
+    description: "Raise or lower the price of a ticket that has a price schedule.",
+    endpoint: "POST /events/{event}/tickets/{ticket}/bump",
+    params: [
+      eventId,
+      ticketId,
+      { ...integer("amount", "Amount", { required: true }), validation: { integer: true }, hint: "In cents: 500 adds $5.00, -500 takes it off." },
+      longText("note", "Note")
+    ],
+    output: []
+  }),
+  endpoint({
+    key: "list-ticket-price-changes",
+    resource: "ticket-pricing",
+    title: "List Ticket Price Changes",
+    description: "List the price changes a ticket went through.",
+    endpoint: "GET /events/{event}/tickets/{ticket}/pricing-audit",
+    params: [
+      eventId,
+      ticketId,
+      datetime("from", "From", { row: "dates" }),
+      datetime("to", "To", { row: "dates" }),
+      ...limitOffset(100)
+    ],
+    list: "results",
+    output: [out.results("Changes")]
+  })
+];
+
+// actions/forms.ts
+var formId = id("form", "Form ID");
+var responseId = id("response", "Response ID", { collection: "formSubmissions" });
+var target = id("target", "Target", { format: "target", hint: TARGET_HINT });
+var subject = id("subject", "Person or Order", {
+  format: "target",
+  hint: "ord_ order, att_ attendee or usr_ person: prefixed ID or URN."
+});
+var optionalForm = text("form", "Form ID", { as: "formId", row: "scope" });
+var optionalTarget = text("target", "Target", { format: "target", row: "scope", hint: TARGET_HINT });
+var formOutput = [
+  out.s("id", "Form ID"),
+  out.s("name", "Name"),
+  out.n("publishedVersion", "Published version (null while a draft)"),
+  out.n("draftVersion", "Draft version (null without one)"),
+  out.b("allowMultipleSubmissions", "Can be answered more than once"),
+  out.n("attachmentCount", "Places it is attached to"),
+  out.s("createdAt", "Created"),
+  out.s("updatedAt", "Updated"),
+  out.s("archivedAt", "Archived (null while active)")
+];
+var contentOutput = [
+  ...formOutput,
+  out.n("version", "Version"),
+  out.s("status", "Status"),
+  out.s("title", "Title"),
+  out.o("form", "Fields"),
+  out.o("ui", "Layout"),
+  out.o("documents", "Documents")
+];
+var draftOutput = [...contentOutput, out.a("issues", "What stops it from being published")];
+var attachmentOutput = [
+  out.s("id", "Attachment ID"),
+  out.s("formId", "Form ID"),
+  out.s("formName", "Form name"),
+  out.s("target", "Target"),
+  out.s("targetName", "Target name"),
+  out.s("ask", "Who completes it"),
+  out.b("required", "Required"),
+  out.b("review", "Needs review"),
+  out.b("holdTickets", "Holds tickets"),
+  out.b("holdCheckIn", "Holds check-in")
+];
+var definition = (required) => [
+  json("definition", "Fields", { as: "form", required, hint: 'JSON Schema of the questions: { type: "object", properties: { \u2026 }, additionalProperties: false }.' }),
+  json("ui", "Layout", { required, hint: 'JSON Forms UI schema: { type: "VerticalLayout", elements: [ \u2026 ] }.' })
+];
+var definitionExtras = [
+  text("title", "Title", { hint: "What the person sees at the top." }),
+  json("documents", "Documents", { advanced: true, hint: "Documents to read or sign, by key." }),
+  json("translations", "Translations", { advanced: true, hint: "Texts by language code." })
+];
+var attachmentRules = [
+  flag("required", "Required"),
+  flag("review", "Needs Review", { hint: "You accept each response before it counts." }),
+  flag("holdTickets", "Hold Tickets", { hint: "Tickets are not sent until the form is complete." }),
+  flag("holdCheckIn", "Hold Check-in", { hint: "Check-in is refused until the form is complete." }),
+  datetime("appliesFrom", "Applies From", { advanced: true, hint: "Only orders created from this time on." })
+];
+var forms_default = [
+  // definitions
+  endpoint({
+    key: "list-forms",
+    resource: "form",
+    title: "List Forms",
+    description: "List your company's forms.",
+    endpoint: "GET /forms",
+    params: [text("search", "Search", { as: "q", hint: "Part of the name." }), flag("archived", "Archived"), cursor],
+    list: "forms",
+    output: [out.results("Forms", formOutput), out.nextCursor]
+  }),
+  endpoint({
+    key: "get-form",
+    resource: "form",
+    title: "Get Form",
+    description: "Fetch a form with its published questions, or its draft while nothing is published.",
+    endpoint: "GET /forms/{form}",
+    params: [formId],
+    output: contentOutput
+  }),
+  endpoint({
+    key: "create-form",
+    resource: "form",
+    title: "Create Form",
+    description: "Create a form as a draft. Publish it before anyone can answer it.",
+    endpoint: "POST /forms",
+    params: [
+      id("name", "Name"),
+      ...definition(true),
+      ...definitionExtras,
+      flag("allowMultipleSubmissions", "Allow Several Responses", { hint: "The same person can answer more than once." })
+    ],
+    output: draftOutput
+  }),
+  endpoint({
+    key: "update-form",
+    resource: "form",
+    title: "Update Form",
+    description: "Rename or archive a form, or change whether it can be answered more than once.",
+    endpoint: "PATCH /forms/{form}",
+    params: [
+      formId,
+      text("name", "Name"),
+      flag("archived", "Archived"),
+      flag("allowMultipleSubmissions", "Allow Several Responses")
+    ],
+    output: formOutput
+  }),
+  endpoint({
+    key: "get-form-draft",
+    resource: "form",
+    title: "Get Form Draft",
+    description: "Fetch the unpublished version of a form's questions.",
+    endpoint: "GET /forms/{form}/draft",
+    params: [formId],
+    output: draftOutput
+  }),
+  endpoint({
+    key: "update-form-draft",
+    resource: "form",
+    title: "Update Form Draft",
+    description: "Replace a form's draft questions. Nothing changes for respondents until you publish.",
+    endpoint: "PUT /forms/{form}/draft",
+    params: [formId, ...definition(true), ...definitionExtras],
+    output: draftOutput
+  }),
+  endpoint({
+    key: "publish-form",
+    resource: "form",
+    title: "Publish Form",
+    description: "Publish a form's draft as its next version.",
+    endpoint: "POST /forms/{form}/publish",
+    params: [
+      formId,
+      flag("requireResubmission", "Ask Everyone Again", { hint: "People who already answered must answer the new version." })
+    ],
+    output: contentOutput
+  }),
+  endpoint({
+    key: "get-form-version",
+    resource: "form",
+    title: "Get Form Version",
+    description: "Fetch one published version of a form.",
+    endpoint: "GET /forms/{form}/versions/{version}",
+    params: [formId, id("version", "Version", { hint: "The version number, e.g. 2." })],
+    output: contentOutput
+  }),
+  // who must complete it
+  endpoint({
+    key: "attach-form",
+    resource: "form",
+    title: "Attach Form",
+    description: "Ask for a form on an event, ticket, order or other target.",
+    endpoint: "POST /forms/{form}/attachments",
+    params: [
+      formId,
+      target,
+      select("ask", "Who Completes It", [
+        ["attendee", "Every attendee"],
+        ["order", "Each order, once"],
+        ["self", "The target itself"],
+        ["manual", "Only those you send it to (events only)"]
+      ], { required: true, default: "attendee" }),
+      ...attachmentRules
+    ],
+    output: attachmentOutput
+  }),
+  endpoint({
+    key: "list-form-attachments",
+    resource: "form",
+    title: "List Form Attachments",
+    description: "List where a form is attached, or which forms a target asks for. Give one of the two.",
+    endpoint: "GET /forms/attachments",
+    params: [
+      optionalForm,
+      optionalTarget,
+      flag("under", "Include What Is Under It", { hint: "With an event: also its tickets, orders and attendees." })
+    ],
+    list: "",
+    output: [
+      out.results("Attachments", attachmentOutput)
+    ]
+  }),
+  endpoint({
+    key: "list-form-events",
+    resource: "form",
+    title: "List Events With Form",
+    description: "List the events a form is attached to, on the event or one of its tickets.",
+    endpoint: "GET /events",
+    params: [
+      id("form", "Form ID", { as: "formId" }),
+      multi("status", "Status", [], { options: EVENT_STATUS_OPTIONS, hint: "Leave empty for every status." }),
+      ...pages
+    ],
+    // Drafts too: without it the API lists only live and ended events.
+    query: { mode: "edit" },
+    list: "results",
+    output: paginatedOutput("Events")
+  }),
+  endpoint({
+    key: "update-form-attachment",
+    resource: "form",
+    title: "Update Form Attachment",
+    description: "Change the rules of a form attached to a target.",
+    endpoint: "PATCH /forms/attachments/{attachment}",
+    params: [id("attachment", "Attachment ID"), ...attachmentRules],
+    otherFields: true,
+    output: attachmentOutput
+  }),
+  endpoint({
+    key: "delete-form-attachment",
+    resource: "form",
+    title: "Detach Form",
+    description: "Stop asking for a form on a target. Responses already sent are kept.",
+    endpoint: "DELETE /forms/attachments/{attachment}",
+    params: [id("attachment", "Attachment ID")],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "ask-for-form",
+    resource: "form",
+    title: "Ask for Form",
+    description: "Require a form from particular orders, attendees or people.",
+    endpoint: "POST /forms/{form}/ask",
+    params: [
+      formId,
+      id("targets", "People or Orders", { format: "targets", hint: "Up to 100, comma-separated: ord_, att_ or usr_ IDs, or URNs." })
+    ],
+    output: [
+      out.s("formId", "Form ID"),
+      out.a("asked", "Asked (target, alreadyAsked, status)"),
+      out.a("failed", "Failed (target, code, message)")
+    ]
+  }),
+  endpoint({
+    key: "send-form",
+    resource: "form",
+    title: "Send Form",
+    description: "Ask one person or order for a form and get their personal link. Nothing is emailed: send link.url yourself.",
+    endpoint: "POST /forms/{form}/send",
+    params: [
+      formId,
+      { ...subject, key: "target", label: "Send To" },
+      datetime("expiresAt", "Link Expires", { hint: "30 days from now when empty, at most 365." })
+    ],
+    output: [
+      out.s("formId", "Form ID"),
+      out.s("target", "Person or order"),
+      out.b("alreadyAsked", "Was already asked"),
+      out.s("status", "Status"),
+      out.o("link", "Link"),
+      out.s("link.id", "Link ID"),
+      out.s("link.url", "Link address"),
+      out.s("link.expiresAt", "Link expires")
+    ]
+  }),
+  // links
+  endpoint({
+    key: "create-form-link",
+    resource: "form",
+    title: "Create Form Link",
+    description: "Create a private link where a person completes their forms. Nothing is emailed.",
+    endpoint: "POST /forms/links",
+    params: [
+      subject,
+      text("form", "Form ID", { as: "formId", hint: "Leave empty for every form they owe." }),
+      datetime("expiresAt", "Expires", { hint: "30 days from now when empty, at most 365." })
+    ],
+    output: [
+      out.s("id", "Link ID"),
+      out.s("url", "Link (shown only now)"),
+      out.s("token", "Token (shown only now)"),
+      out.s("expiresAt", "Expires")
+    ]
+  }),
+  endpoint({
+    key: "list-form-links",
+    resource: "form",
+    title: "List Form Links",
+    description: "List the form links created for a person or order.",
+    endpoint: "GET /forms/links",
+    params: [subject],
+    list: "",
+    output: [out.results("Links")]
+  }),
+  endpoint({
+    key: "delete-form-link",
+    resource: "form",
+    title: "Revoke Form Link",
+    description: "Revoke a form link so it stops working.",
+    endpoint: "DELETE /forms/links/{link}",
+    params: [id("link", "Link ID")],
+    output: out.deleted
+  }),
+  // who still owes one
+  endpoint({
+    key: "list-form-requirements",
+    resource: "form",
+    title: "List Form Requirements",
+    description: "List who owes a form and where each stands. Give a form, a target, or both.",
+    endpoint: "GET /forms/requirements",
+    params: [
+      optionalForm,
+      optionalTarget,
+      select("status", "Status", ["missing", "in_review", "changes_requested", "complete", "exempt"]),
+      cursor
+    ],
+    list: "requirements",
+    output: [
+      out.results("Requirements", [
+        out.s("subject", "Person or order"),
+        out.s("name", "Name"),
+        out.s("orderNumber", "Order number"),
+        out.s("eventName", "Event"),
+        out.s("formId", "Form ID"),
+        out.s("formName", "Form name"),
+        out.b("required", "Required"),
+        out.s("status", "Status"),
+        out.s("submissionId", "Response ID"),
+        out.s("submittedAt", "Sent at"),
+        out.s("exemptionId", "Exemption ID")
+      ]),
+      out.o("totals", "Totals by status"),
+      out.nextCursor
+    ]
+  }),
+  endpoint({
+    key: "exempt-from-form",
+    resource: "form",
+    title: "Exempt from Form",
+    description: "Excuse a person or order from completing a form.",
+    endpoint: "PUT /forms/{form}/exemptions",
+    params: [formId, subject, id("reason", "Reason")],
+    output: [out.s("id", "Exemption ID")]
+  }),
+  endpoint({
+    key: "delete-form-exemption",
+    resource: "form",
+    title: "Remove Form Exemption",
+    description: "Ask for a form again from someone who was excused.",
+    endpoint: "DELETE /forms/{form}/exemptions/{exemption}",
+    params: [formId, id("exemption", "Exemption ID")],
+    output: out.deleted
+  }),
+  // responses
+  endpoint({
+    key: "list-form-responses",
+    resource: "form-response",
+    title: "List Form Responses",
+    description: "List the responses people sent, by form or by target.",
+    endpoint: "GET /forms/submissions",
+    params: [
+      optionalForm,
+      optionalTarget,
+      select("status", "Status", ["in_review", "changes_requested", "complete"]),
+      flag("includeReplaced", "Include Replaced", { advanced: true, hint: "Also earlier responses the person has since replaced." }),
+      cursor
+    ],
+    list: "submissions",
+    output: [
+      out.results("Responses", [
+        out.s("id", "Response ID"),
+        out.s("formId", "Form ID"),
+        out.s("formName", "Form name"),
+        out.s("subject", "Person or order"),
+        out.s("subjectName", "Name"),
+        out.s("orderNumber", "Order number"),
+        out.s("status", "Status"),
+        out.s("createdAt", "Sent at")
+      ]),
+      out.nextCursor
+    ]
+  }),
+  endpoint({
+    key: "get-form-response",
+    resource: "form-response",
+    title: "Get Form Response",
+    description: "Fetch a response with its answers, files and signatures.",
+    endpoint: "GET /forms/submissions/{response}",
+    params: [responseId],
+    output: FORM_RESPONSE_OUTPUT
+  }),
+  endpoint({
+    key: "review-form-response",
+    resource: "form-response",
+    title: "Review Form Response",
+    description: "Accept a response, or ask the person to change it.",
+    endpoint: "POST /forms/submissions/{response}/review",
+    params: [
+      responseId,
+      select("decision", "Decision", [["accept", "Accept"], ["request_changes", "Request changes"]], {
+        required: true,
+        default: "accept"
+      }),
+      longText("note", "Note", { hint: "What to change. Required when requesting changes; the person sees it." })
+    ],
+    output: [out.s("status", "Status")]
+  }),
+  endpoint({
+    key: "delete-form-response-files",
+    resource: "form-response",
+    title: "Delete Form Response Files",
+    description: "Permanently delete the files uploaded with a response. The answers stay.",
+    endpoint: "DELETE /forms/submissions/{response}/files",
+    params: [responseId, id("reason", "Reason")],
+    output: [out.n("deleted", "Files deleted")]
+  })
+];
+
+// actions/get-form-response-file.ts
+var MAX_BYTES = 10 * 1024 * 1024;
+function toBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(binary);
+}
+var getFormResponseFile = {
+  key: "get-form-response-file",
+  type: "read",
+  resource: "form-response",
+  title: "Get Form Response File",
+  description: "Download a file uploaded with a form response, such as an ID or a signed document.",
+  params: [
+    { key: "response", label: "Response ID", type: "string", required: true },
+    { key: "file", label: "File ID", type: "string", required: true, hint: "From the response's answers." }
+  ],
+  output: [
+    { key: "id", type: "string", label: "File ID" },
+    { key: "contentType", type: "string", label: "Content type" },
+    { key: "size", type: "number", label: "Size in bytes" },
+    { key: "content", type: "string", label: "Base64 content" }
+  ],
+  async execute(input, ctx) {
+    const response = resourceId(input.response.trim(), "formSubmissions");
+    const path = `/forms/submissions/${encodeURIComponent(response)}/files/${encodeURIComponent(input.file.trim())}`;
+    ctx.log("info", `GET ${path}`);
+    const res = await ctx.fetch(`${API_URL}${path}`, { method: "GET" });
+    if (!res.ok) throw new CohostApiError(res.status, res.statusText, "GET", path, await res.text());
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length > MAX_BYTES) throw new Error(`The file is ${bytes.length} bytes; this step returns up to ${MAX_BYTES}.`);
+    return {
+      id: input.file.trim(),
+      contentType: res.headers.get("content-type") ?? "application/octet-stream",
+      size: bytes.length,
+      content: toBase64(bytes)
+    };
+  }
+};
+var get_form_response_file_default = getFormResponseFile;
+
+// actions/order-operations.ts
+var requestId = id("request", "Refund Request ID");
+var reason = longText("reason", "Reason");
+var [from, to] = dateRange("startDate", "endDate");
+var orderAction = (action) => (data) => ({ action, data });
+var ACTIONS8 = "POST /orders/{order}/actions";
+var lineItems = (extra) => json("lineItems", "Tickets", {
+  required: true,
+  hint: `[{ "offeringId": "\u2026", "offeringName": "\u2026", "quantity": 1${extra} }]`
+});
+var requestOutput = [
+  out.s("id", "Refund request ID"),
+  out.s("status", "Status"),
+  out.s("reason", "Reason"),
+  out.a("lineItems", "Tickets")
+];
+var customerNotification = json("customerNotification", "Message to the Buyer", {
+  advanced: true,
+  hint: '{ "enabled": true, "message": "\u2026" }'
+});
+var order_operations_default = [
+  endpoint({
+    key: "update-order",
+    resource: "order",
+    title: "Update Order",
+    description: "Change fields of an order, such as its customer or meta.",
+    endpoint: "PATCH /orders/{order}",
+    params: [
+      orderId,
+      json("customer", "Customer", { hint: '{ "first": "\u2026", "last": "\u2026", "email": "\u2026", "phone": "\u2026" }' }),
+      json("meta", "Meta")
+    ],
+    otherFields: true,
+    output: out.success
+  }),
+  endpoint({
+    key: "list-order-audit",
+    resource: "order",
+    title: "List Order History",
+    description: "List everything that happened to an order.",
+    endpoint: "GET /orders/{order}/audit",
+    params: [orderId],
+    list: "",
+    output: [
+      out.results("Entries", [
+        out.s("id", "Entry ID"),
+        out.s("timestamp", "When"),
+        out.s("eventType", "Type"),
+        out.s("title", "Title"),
+        out.s("message", "Message"),
+        out.o("actor", "Who")
+      ])
+    ]
+  }),
+  endpoint({
+    key: "list-order-transactions",
+    resource: "transaction",
+    title: "List Order Transactions",
+    description: "List the payments and refunds of an order.",
+    endpoint: "GET /orders/{order}/transactions",
+    params: [orderId],
+    list: "",
+    output: [out.results("Transactions")]
+  }),
+  endpoint({
+    key: "list-transactions",
+    resource: "transaction",
+    title: "List Transactions",
+    description: "List payments across your orders.",
+    endpoint: "GET /transactions",
+    params: [
+      text("customerName", "Customer Name"),
+      text("status", "Status", { format: "csv", hint: "Comma-separated." }),
+      { ...from, label: "Start Date" },
+      { ...to, label: "End Date" },
+      number("amountMin", "Minimum Amount", { advanced: true, row: "amount" }),
+      number("amountMax", "Maximum Amount", { advanced: true, row: "amount" }),
+      text("context", "Order or Event Context", { advanced: true, hint: "The transaction's context ID." }),
+      ...pages
+    ],
+    list: "results",
+    output: [out.results("Transactions"), ...out.pagination]
+  }),
+  endpoint({
+    key: "search-attendees",
+    resource: "attendee",
+    title: "Search Attendees",
+    description: "Search and list attendees across your events.",
+    endpoint: "GET /orders/attendees",
+    params: [
+      text("search", "Search", { hint: "Name, email, order number or barcode." }),
+      text("status", "Status", { format: "csv", hint: "Comma-separated, e.g. attending,cancelled." }),
+      text("events", "Events", { as: "eventIds", format: "csv", collection: "events", hint: "Event IDs or URNs, comma-separated." }),
+      text("excludeEvents", "Except Events", {
+        as: "excludeEventIds",
+        format: "csv",
+        collection: "events",
+        advanced: true,
+        hint: "Event IDs or URNs, comma-separated."
+      }),
+      ...pages,
+      select("orderBy", "Order By", ["created", "name", "status"], { advanced: true, row: "sort" }),
+      direction("sort")
+    ],
+    list: "results",
+    output: [
+      out.results("Attendees", [
+        out.s("id", "Attendee ID"),
+        out.s("eventId", "Event ID"),
+        out.s("eventName", "Event"),
+        out.s("orderId", "Order ID"),
+        out.s("orderNumber", "Order number"),
+        out.s("offeringId", "Ticket ID"),
+        out.s("ticketName", "Ticket"),
+        out.s("status", "Status"),
+        out.b("checkedIn", "Checked in"),
+        out.o("profile", "Person"),
+        out.s("barcode", "Barcode")
+      ]),
+      ...out.pagination
+    ]
+  }),
+  // actions
+  endpoint({
+    key: "add-order-note",
+    resource: "order",
+    title: "Add Order Note",
+    description: "Add an internal note to an order.",
+    endpoint: ACTIONS8,
+    params: [orderId, longText("note", "Note", { required: true })],
+    shape: (data) => ({ action: "add_note", data: { visibility: "internal", ...data } }),
+    output: []
+  }),
+  endpoint({
+    key: "refund-order",
+    resource: "order",
+    title: "Refund Order",
+    description: "Return money to the buyer: the whole order or part of it.",
+    endpoint: ACTIONS8,
+    params: [
+      orderId,
+      select("mode", "Refund", [["full", "Everything"], ["partial", "Part of it"]], { required: true, default: "full" }),
+      integer("amount", "Amount", { hint: "For a partial refund, in cents: 500 is $5.00." }),
+      reason
+    ],
+    shape: orderAction("issue_refund"),
+    output: []
+  }),
+  endpoint({
+    key: "void-order",
+    resource: "order",
+    title: "Void Order",
+    description: "Cancel an order and its tickets. No money is returned.",
+    endpoint: ACTIONS8,
+    params: [orderId, longText("reason", "Reason", { required: true })],
+    shape: orderAction("void"),
+    output: []
+  }),
+  endpoint({
+    key: "change-order-tickets",
+    resource: "order",
+    title: "Change Order Tickets",
+    description: "Swap tickets on an order for other tickets of the same event.",
+    endpoint: ACTIONS8,
+    params: [
+      orderId,
+      json("changes", "Changes", { required: true, hint: '[{ "fromUrn": "\u2026", "toUrn": "\u2026", "quantity": 1 }], with ticket URNs.' }),
+      reason
+    ],
+    shape: orderAction("change_tickets"),
+    output: []
+  }),
+  endpoint({
+    key: "add-order-comp",
+    resource: "order",
+    title: "Add Free Tickets to Order",
+    description: "Add complimentary tickets to an order.",
+    endpoint: ACTIONS8,
+    params: [
+      orderId,
+      id("offeringUrn", "Ticket URN"),
+      integer("quantity", "Quantity", { required: true, validation: { integer: true, min: 1 } }),
+      longText("reason", "Reason", { required: true })
+    ],
+    shape: orderAction("add_comp"),
+    output: []
+  }),
+  endpoint({
+    key: "move-order-to-event",
+    resource: "order",
+    title: "Move Order to Event",
+    description: "Move a whole order to another event.",
+    endpoint: ACTIONS8,
+    params: [
+      orderId,
+      id("targetEvent", "New Event (ID or URN)", { as: "targetContextId", format: "eventContext" }),
+      json("mappings", "Tickets", { required: true, hint: '[{ "fromUrn": "\u2026", "toUrn": "\u2026" }], with ticket URNs.' }),
+      longText("reason", "Reason", { required: true })
+    ],
+    shape: orderAction("transfer_event"),
+    output: []
+  }),
+  endpoint({
+    key: "transfer-order-tickets",
+    resource: "order",
+    title: "Transfer Order Tickets",
+    description: "Move some of an order's tickets to another ticket or event, on a new linked order.",
+    endpoint: ACTIONS8,
+    params: [
+      orderId,
+      json("transfers", "Transfers", {
+        required: true,
+        hint: '[{ "fromUrn": "\u2026", "toUrn": "\u2026", "quantity": 1, "attendeeIds": ["\u2026"] }], with ticket URNs.'
+      }),
+      longText("reason", "Reason", { required: true }),
+      text("targetEvent", "New Event", {
+        as: "targetContextId",
+        format: "eventContext",
+        hint: "Event ID or URN, when the tickets move to another event."
+      })
+    ],
+    shape: orderAction("transfer"),
+    output: []
+  }),
+  // refund requests
+  endpoint({
+    key: "list-refund-requests",
+    resource: "refund-request",
+    title: "List Refund Requests",
+    description: "List the refund requests of an order.",
+    endpoint: "GET /orders/{order}/refund-requests",
+    params: [orderId],
+    list: "",
+    output: [out.results("Refund requests", requestOutput)]
+  }),
+  endpoint({
+    key: "get-refund-request",
+    resource: "refund-request",
+    title: "Get Refund Request",
+    description: "Fetch one refund request.",
+    endpoint: "GET /orders/{order}/refund-requests/{request}",
+    params: [orderId, requestId],
+    output: requestOutput
+  }),
+  endpoint({
+    key: "create-refund-request",
+    resource: "refund-request",
+    title: "Create Refund Request",
+    description: "Ask for a refund on an order, to be approved or rejected.",
+    endpoint: "POST /orders/{order}/refund-requests",
+    params: [orderId, longText("reason", "Reason", { required: true }), lineItems("")],
+    output: requestOutput
+  }),
+  endpoint({
+    key: "update-refund-request",
+    resource: "refund-request",
+    title: "Update Refund Request",
+    description: "Change the reason or tickets of a pending refund request.",
+    endpoint: "PATCH /orders/{order}/refund-requests/{request}",
+    params: [orderId, requestId, lineItems(""), reason],
+    output: requestOutput
+  }),
+  endpoint({
+    key: "approve-refund-request",
+    resource: "refund-request",
+    title: "Approve Refund Request",
+    description: "Approve a refund request and return the money.",
+    endpoint: "POST /orders/{order}/refund-requests/{request}/approve",
+    params: [orderId, requestId, lineItems(', "refundAmount": 500, "attendeesToCancel": ["\u2026"]'), customerNotification],
+    output: requestOutput
+  }),
+  endpoint({
+    key: "reject-refund-request",
+    resource: "refund-request",
+    title: "Reject Refund Request",
+    description: "Turn down a refund request.",
+    endpoint: "POST /orders/{order}/refund-requests/{request}/reject",
+    params: [orderId, requestId, longText("rejectionReason", "Reason", { required: true }), customerNotification],
+    output: requestOutput
+  }),
+  endpoint({
+    key: "record-offline-refund",
+    resource: "refund-request",
+    title: "Record Offline Refund",
+    description: "Record a refund paid outside Cohost. No money moves.",
+    endpoint: "POST /orders/{order}/refund-requests/{request}/record-offline",
+    params: [
+      orderId,
+      requestId,
+      lineItems(', "refundAmount": 500, "attendeesToCancel": ["\u2026"]'),
+      id("offlineMethod", "Method", { hint: "How it was paid, e.g. cash or check." }),
+      longText("offlineReason", "Reason", { required: true }),
+      text("offlineReference", "Reference")
+    ],
+    output: requestOutput
+  }),
+  endpoint({
+    key: "add-refund-request-note",
+    resource: "refund-request",
+    title: "Add Refund Request Note",
+    description: "Add a note to a refund request.",
+    endpoint: "POST /orders/{order}/refund-requests/{request}/notes",
+    params: [orderId, requestId, longText("content", "Note", { required: true }), id("authorName", "Your Name")],
+    output: []
+  }),
+  // balance
+  endpoint({
+    key: "get-order-balance",
+    resource: "balance",
+    title: "Get Order Balance",
+    description: "Fetch what an order still owes, and the checkout that collects it.",
+    endpoint: "GET /orders/{order}/balance",
+    params: [orderId],
+    output: [
+      out.o("balance", "Amount due (null when none)"),
+      out.a("history", "Earlier charges"),
+      out.o("gap", "Fees added to the event since"),
+      out.o("cart", "Cart session that collects it"),
+      out.o("settles", "The order this one settles")
+    ]
+  }),
+  endpoint({
+    key: "bill-order-balance",
+    resource: "balance",
+    title: "Bill Order Balance",
+    description: "Charge a placed order for more fees or taxes. Cohost emails nobody.",
+    endpoint: "POST /orders/{order}/balance",
+    params: [
+      orderId,
+      json("items", "Charges", {
+        hint: '[{ "name": "\u2026", "amount": 500, "bucket": "fee" }], in cents; bucket is fee, tax or delivery. Empty bills what the event added since.'
+      }),
+      text("excludeComponentIds", "Leave Out Fees", { format: "list", hint: "Cost component IDs, comma-separated." }),
+      longText("note", "Note")
+    ],
+    output: [out.o("balance", "Amount due"), out.s("balance.cartSessionId", "Cart session that collects it")]
+  }),
+  endpoint({
+    key: "cancel-order-balance",
+    resource: "balance",
+    title: "Cancel Order Balance",
+    description: "Cancel what an order still owes.",
+    endpoint: "DELETE /orders/{order}/balance",
+    params: [orderId],
+    output: [out.o("balance", "The cancelled balance")]
+  }),
+  endpoint({
+    key: "list-event-fee-gaps",
+    resource: "balance",
+    title: "List Event Fee Gaps",
+    description: "List placed orders that miss fees or taxes added to the event later.",
+    endpoint: "GET /events/{event}/fee-gaps",
+    params: [eventId],
+    list: "orders",
+    output: [
+      out.results("Orders"),
+      out.s("eventId", "Event ID"),
+      out.s("currency", "Currency"),
+      out.a("components", "The fees"),
+      out.o("totals", "Totals")
+    ]
+  }),
+  endpoint({
+    key: "bill-event-fee-gaps",
+    resource: "balance",
+    title: "Bill Event Fee Gaps",
+    description: "Charge placed orders the fees or taxes added to the event later.",
+    endpoint: "POST /events/{event}/fee-gaps/bill",
+    params: [
+      eventId,
+      text("orderIds", "Orders", { format: "list", hint: "Order IDs, comma-separated. Empty bills every order that misses them." }),
+      text("excludeComponentIds", "Leave Out Fees", { format: "list", hint: "Cost component IDs, comma-separated." }),
+      longText("note", "Note")
+    ],
+    output: []
+  }),
+  // group orders
+  endpoint({
+    key: "search-purchase-groups",
+    resource: "purchase-group",
+    title: "Search Purchase Groups",
+    description: "Search and list group purchases across your events.",
+    endpoint: "GET /orders/purchase-groups",
+    params: [
+      text("search", "Search", { hint: "Group code, contact, event, ticket or member order." }),
+      select("status", "Status", ["complete", "incomplete"]),
+      text("events", "Events", { as: "eventIds", format: "csv", collection: "events", hint: "Event IDs or URNs, comma-separated." }),
+      ...pages,
+      select("orderBy", "Order By", ["created", "event"], { advanced: true, row: "sort" }),
+      direction("sort")
+    ],
+    list: "results",
+    output: [out.results("Purchase groups"), ...out.pagination]
+  }),
+  endpoint({
+    key: "list-event-purchase-groups",
+    resource: "purchase-group",
+    title: "List Event Purchase Groups",
+    description: "List the group purchases of an event.",
+    endpoint: "GET /events/{event}/purchase-groups",
+    params: [eventId],
+    list: "",
+    output: [out.results("Purchase groups")]
+  }),
+  endpoint({
+    key: "get-purchase-group",
+    resource: "purchase-group",
+    title: "Get Purchase Group",
+    description: "Fetch one group purchase with its orders.",
+    endpoint: "GET /events/{event}/purchase-groups/{group}",
+    params: [eventId, id("group", "Group Code")],
+    output: [out.s("id", "Group code"), out.n("groupSize", "Group size"), out.n("ticketsPurchased", "Tickets bought")]
+  }),
+  endpoint({
+    key: "update-purchase-group",
+    resource: "purchase-group",
+    title: "Update Purchase Group",
+    description: "Change a group's size, contact or code, or mark it complete.",
+    endpoint: "PATCH /events/{event}/purchase-groups/{group}",
+    params: [
+      eventId,
+      id("group", "Group Code"),
+      integer("groupSize", "Group Size"),
+      flag("completed", "Complete"),
+      text("description", "Description"),
+      json("contactPerson", "Contact", { hint: '{ "name": "\u2026", "email": "\u2026", "phone": "\u2026" }' }),
+      text("newId", "New Group Code", { advanced: true }),
+      longText("note", "Note")
+    ],
+    otherFields: true,
+    output: []
+  }),
+  endpoint({
+    key: "delete-purchase-group",
+    resource: "purchase-group",
+    title: "Delete Purchase Group",
+    description: "Delete a group purchase. Its orders stay.",
+    endpoint: "DELETE /events/{event}/purchase-groups/{group}",
+    params: [eventId, id("group", "Group Code")],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "merge-purchase-groups",
+    resource: "purchase-group",
+    title: "Merge Purchase Groups",
+    description: "Move another group's orders into this one.",
+    endpoint: "POST /events/{event}/purchase-groups/{group}/merge",
+    params: [
+      eventId,
+      id("group", "Group Code"),
+      id("sourceGroupId", "Group to Merge In"),
+      integer("combinedSize", "Combined Size", { required: true }),
+      longText("note", "Note", { required: true })
+    ],
+    output: []
+  }),
+  endpoint({
+    key: "split-purchase-group",
+    resource: "purchase-group",
+    title: "Split Purchase Group",
+    description: "Split a group into several.",
+    endpoint: "POST /events/{event}/purchase-groups/{group}/split",
+    params: [
+      eventId,
+      id("group", "Group Code"),
+      json("groups", "New Groups", { required: true, hint: '[{ "size": 4, "orderIds": ["\u2026"] }]' }),
+      longText("note", "Note", { required: true })
+    ],
+    output: []
+  }),
+  endpoint({
+    key: "move-order-to-purchase-group",
+    resource: "purchase-group",
+    title: "Move Order to Purchase Group",
+    description: "Move an order from one group to another.",
+    endpoint: "POST /events/{event}/purchase-groups/{group}/orders/{order}/move",
+    params: [eventId, id("group", "Group Code"), orderId, id("toGroupId", "New Group Code"), longText("note", "Note")],
+    output: []
+  }),
+  // attendees
+  endpoint({
+    key: "upsert-event-attendees",
+    resource: "attendee",
+    title: "Add or Update Event Attendees",
+    description: "Add attendees to an event, or update the ones that already exist.",
+    endpoint: "POST /events/{event}/attendees",
+    params: [
+      eventId,
+      json("attendees", "Attendees", {
+        required: true,
+        hint: 'A list of whole attendees, as List Event Attendees returns them, each with an "id" or a "urn".'
+      }),
+      flag("generateBarcodeIfMissing", "Create Missing Barcodes"),
+      flag("allowOverwrite", "Overwrite Existing", { hint: "Replace an attendee matched by ID." })
+    ],
+    shape: ({ attendees, ...options }) => ({ attendees, ...Object.keys(options).length ? { options } : {} }),
+    output: [out.results("Attendees")]
+  }),
+  endpoint({
+    key: "delete-event-attendee",
+    resource: "attendee",
+    title: "Delete Event Attendee",
+    description: "Delete one attendee and their barcodes.",
+    endpoint: "DELETE /events/{event}/attendees/{attendee}",
+    params: [eventId, id("attendee", "Attendee (ID or URN)", { collection: "attendees" })],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "delete-event-attendees",
+    resource: "attendee",
+    title: "Delete Event Attendees",
+    description: "Delete several attendees: by ID, or all those of a ticket or an order.",
+    endpoint: "DELETE /events/{event}/attendees",
+    params: [
+      eventId,
+      text("ids", "Attendee IDs", { format: "list", hint: "Comma-separated." }),
+      { ...ticketId, key: "offeringId", label: "Ticket", required: false, hint: "Every attendee of this ticket: ID or URN." },
+      { ...orderId, key: "orderId", label: "Order", required: false, hint: "Every attendee of this order: ID or URN." }
+    ],
+    output: [out.n("deleted", "Attendees deleted"), out.n("barcodes", "Barcodes deleted")]
+  }),
+  endpoint({
+    key: "invite-event-attendee",
+    resource: "attendee",
+    title: "Invite Event Attendee",
+    description: "Send an attendee their invitation again.",
+    endpoint: "POST /events/{event}/attendees/{attendee}/invite",
+    params: [eventId, id("attendee", "Attendee (ID or URN)", { collection: "attendees" })],
+    output: []
+  }),
+  endpoint({
+    key: "export-event-barcodes",
+    resource: "attendee",
+    title: "Export Event Barcodes",
+    description: "Export every barcode of an event as a file's text.",
+    endpoint: "GET /events/{event}/barcodes",
+    params: [eventId, select("format", "Format", [["csv", "CSV"], ["json", "JSON"]])],
+    output: [out.s("data", "File text"), out.s("filename", "File name"), out.s("contentType", "Content type")]
+  })
+];
+
+// actions/pricing.ts
+var feeId = id("costComponent", "Fee ID");
+var adjustmentId = id("adjustment", "Price Adjustment ID");
+var TYPES3 = ["coupon", "promotion", "calculated", "dynamic"];
+var APPLICATIONS = [["at-display", "When prices are shown"], ["at-checkout", "At checkout"], ["baked-in", "Built into the price"]];
+var adjustmentFields = [
+  id("name", "Name"),
+  select("type", "Type", TYPES3, { required: true, default: "promotion" }),
+  select("application", "Applied", APPLICATIONS, { required: true, default: "at-checkout" }),
+  json("effect", "Effect", {
+    required: true,
+    hint: '{ "kind": "percentage_off", "percent": 10 } or { "kind": "fixed_off", "amount": "USD,500" }. Also percentage_add, fixed_add, override_price, tiered, quantity_bundle.'
+  }),
+  json("targets", "Applies To", { required: true, hint: '[{ "urn": "\u2026" }], with event, ticket or channel URNs.' }),
+  longText("description", "Description", { advanced: true }),
+  select("status", "Status", ["active", "inactive", "scheduled", "expired"]),
+  json("conditions", "Conditions", { hint: 'e.g. { "code": "SUMMER", "effectiveTo": "2027-06-01T00:00:00Z", "minQuantity": 2 }' }),
+  json("exclusions", "Except", { advanced: true, hint: '[{ "urn": "\u2026" }]' }),
+  select("effectBase", "Calculated On", ["subtotal", "list-price", "running-total"], { advanced: true }),
+  select("stacking", "With Others", [["replace-within-category", "Replace others in its category"], ["stack", "Add up"]], {
+    advanced: true
+  }),
+  integer("priority", "Priority", { advanced: true }),
+  text("category", "Category", { advanced: true, hint: "Empty: same as the type." })
+];
+var adjustmentOutput = [
+  out.s("id", "Price adjustment ID"),
+  out.s("name", "Name"),
+  out.s("type", "Type"),
+  out.s("status", "Status"),
+  out.s("application", "Applied"),
+  out.o("effect", "Effect"),
+  out.o("conditions", "Conditions"),
+  out.o("targets", "Applies to")
+];
+var pricing_default = [
+  endpoint({
+    key: "list-fees",
+    resource: "fee",
+    title: "List Company Fees",
+    description: "List the fees and taxes in your company's library.",
+    endpoint: "GET /cost-components",
+    params: [flag("enabled", "Only Those Turned On")],
+    list: "",
+    output: [out.results("Fees", costComponentOutput)]
+  }),
+  endpoint({
+    key: "get-fee",
+    resource: "fee",
+    title: "Get Company Fee",
+    description: "Fetch one fee or tax of your company's library.",
+    endpoint: "GET /cost-components/{costComponent}",
+    params: [feeId],
+    output: costComponentOutput
+  }),
+  endpoint({
+    key: "create-fee",
+    resource: "fee",
+    title: "Create Company Fee",
+    description: "Add a fee or tax to your company's library.",
+    endpoint: "POST /cost-components",
+    params: costComponentFields,
+    otherFields: true,
+    shape: newCostComponent,
+    output: costComponentOutput
+  }),
+  endpoint({
+    key: "update-fee",
+    resource: "fee",
+    title: "Update Company Fee",
+    description: "Change a fee or tax of your company's library.",
+    endpoint: "PATCH /cost-components/{costComponent}",
+    params: [feeId, ...costComponentFields.map(optional)],
+    otherFields: true,
+    shape: asCostComponent,
+    output: costComponentOutput
+  }),
+  endpoint({
+    key: "delete-fee",
+    resource: "fee",
+    title: "Delete Company Fee",
+    description: "Delete a fee or tax from your company's library.",
+    endpoint: "DELETE /cost-components/{costComponent}",
+    params: [feeId],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "list-price-adjustments",
+    resource: "price-adjustment",
+    title: "List Price Adjustments",
+    description: "List promotions, coupons and other rules that change prices.",
+    endpoint: "GET /pricing/adjustments",
+    params: [
+      select("type", "Type", TYPES3, { row: "kind" }),
+      select("status", "Status", ["active", "inactive", "scheduled", "expired"], { row: "kind" }),
+      select("application", "Applied", APPLICATIONS, { advanced: true }),
+      text("event", "Event", { as: "eventId", collection: "events" }),
+      text("ticket", "Ticket", { as: "offeringId", collection: "tickets" }),
+      text("target", "Target", { as: "targetUrn", advanced: true, hint: TARGET_HINT }),
+      text("category", "Category", { advanced: true })
+    ],
+    list: "",
+    output: [out.results("Price adjustments", adjustmentOutput)]
+  }),
+  endpoint({
+    key: "get-price-adjustment",
+    resource: "price-adjustment",
+    title: "Get Price Adjustment",
+    description: "Fetch one price adjustment.",
+    endpoint: "GET /pricing/adjustments/{adjustment}",
+    params: [adjustmentId],
+    output: adjustmentOutput
+  }),
+  endpoint({
+    key: "create-price-adjustment",
+    resource: "price-adjustment",
+    title: "Create Price Adjustment",
+    description: "Add a rule that changes prices.",
+    endpoint: "POST /pricing/adjustments",
+    params: adjustmentFields,
+    otherFields: true,
+    shape: (body) => ({
+      category: body.type,
+      origin: body.type === "coupon" || body.type === "promotion" ? body.type : "company",
+      ...body
+    }),
+    output: adjustmentOutput
+  }),
+  endpoint({
+    key: "update-price-adjustment",
+    resource: "price-adjustment",
+    title: "Update Price Adjustment",
+    description: "Change a price adjustment, or turn it on or off.",
+    endpoint: "PATCH /pricing/adjustments/{adjustment}",
+    params: [adjustmentId, ...adjustmentFields.map(optional)],
+    otherFields: true,
+    output: adjustmentOutput
+  }),
+  endpoint({
+    key: "delete-price-adjustment",
+    resource: "price-adjustment",
+    title: "Delete Price Adjustment",
+    description: "Delete a price adjustment.",
+    endpoint: "DELETE /pricing/adjustments/{adjustment}",
+    params: [adjustmentId],
+    output: out.deleted
+  }),
+  endpoint({
+    key: "get-effective-fees",
+    resource: "fee",
+    title: "Get Effective Fees",
+    description: "Fetch the fees that apply to an event after your rules.",
+    endpoint: "GET /pricing/adjustments/effective-fees",
+    params: [id("event", "Event", { as: "eventId", collection: "events" })],
+    output: [out.a("appliedIds", "Rules applied"), out.a("fees", "Fees")]
+  })
+];
+
+// actions/waitlists.ts
+var waitlistId = id("waitlist", "Waitlist ID");
+var entryId = id("entry", "Entry ID");
+var target2 = id("target", "Target", { format: "target", hint: TARGET_HINT });
+var waitlistOutput = [
+  out.s("id", "Waitlist ID"),
+  out.s("target", "Target"),
+  out.b("open", "Open"),
+  out.n("maxPeople", "Most people (null = unlimited)"),
+  out.n("maxTickets", "Most tickets (null = unlimited)"),
+  out.a("questions", "Questions")
+];
+var entryOutput = [
+  out.s("id", "Entry ID"),
+  out.s("name", "Name"),
+  out.s("email", "Email"),
+  out.s("phone", "Phone"),
+  out.n("quantity", "Tickets wanted"),
+  out.s("status", "Status")
+];
+var entryStatus = ["waiting", "contacted"];
+var waitlists_default = [
+  endpoint({
+    key: "list-waitlists",
+    resource: "waitlist",
+    title: "List Waitlists",
+    description: "List the waitlists of a target. For an event, its tickets' waitlists too.",
+    endpoint: "GET /waitlists",
+    params: [target2],
+    list: "",
+    output: [out.results("Waitlists", waitlistOutput)]
+  }),
+  endpoint({
+    key: "create-waitlist",
+    resource: "waitlist",
+    title: "Create Waitlist",
+    description: "Open a waitlist for an event, a ticket or another target.",
+    endpoint: "POST /waitlists",
+    params: [target2],
+    output: waitlistOutput
+  }),
+  endpoint({
+    key: "update-waitlist",
+    resource: "waitlist",
+    title: "Update Waitlist",
+    description: "Open or close a waitlist, or change its limits and questions.",
+    endpoint: "PATCH /waitlists/{waitlist}",
+    params: [
+      waitlistId,
+      flag("open", "Open"),
+      integer("maxPeople", "Most People", { row: "limits" }),
+      integer("maxTickets", "Most Tickets", { row: "limits" }),
+      json("questions", "Questions", {
+        hint: 'The full list: [{ "kind": "text", "label": "\u2026", "required": true }]. Kinds: text, long_text, choice, multi_choice (with options).'
+      })
+    ],
+    otherFields: true,
+    output: waitlistOutput
+  }),
+  endpoint({
+    key: "list-waitlist-entries",
+    resource: "waitlist",
+    title: "List Waitlist Entries",
+    description: "List the people on a waitlist, in the order they joined.",
+    endpoint: "GET /waitlists/{waitlist}/entries",
+    params: [waitlistId, select("status", "Status", entryStatus), cursor],
+    list: "entries",
+    output: [out.results("Entries", entryOutput), out.nextCursor]
+  }),
+  endpoint({
+    key: "add-waitlist-entry",
+    resource: "waitlist",
+    title: "Add Waitlist Entry",
+    description: "Add a person to a waitlist, even when it is closed or full.",
+    endpoint: "POST /waitlists/{waitlist}/entries",
+    params: [
+      waitlistId,
+      id("name", "Name"),
+      id("email", "Email"),
+      text("phone", "Phone"),
+      integer("quantity", "Tickets Wanted", { hint: "1 to 100.", validation: { integer: true, min: 1, max: 100 } }),
+      json("answers", "Answers", { hint: "By question ID." })
+    ],
+    output: entryOutput
+  }),
+  endpoint({
+    key: "update-waitlist-entry",
+    resource: "waitlist",
+    title: "Update Waitlist Entry",
+    description: "Mark a person as contacted, or back to waiting.",
+    endpoint: "PATCH /waitlists/{waitlist}/entries/{entry}",
+    params: [waitlistId, entryId, select("status", "Status", entryStatus, { required: true, default: "contacted" })],
+    output: entryOutput
+  }),
+  endpoint({
+    key: "delete-waitlist-entry",
+    resource: "waitlist",
+    title: "Delete Waitlist Entry",
+    description: "Remove a person from a waitlist, with their details and answers.",
+    endpoint: "DELETE /waitlists/{waitlist}/entries/{entry}",
+    params: [waitlistId, entryId],
+    output: out.deleted
+  })
+];
+
+// actions/api-request.ts
+var METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+var apiRequest = {
+  key: "api-request",
+  type: "perform",
+  resource: "api",
+  title: "Call the Cohost API",
+  description: "Call any Cohost API endpoint this app has no action for.",
+  // GET repeats safely, the rest may not.
+  idempotent: false,
+  params: [
+    {
+      key: "method",
+      label: "Method",
+      type: "select",
+      required: true,
+      default: "GET",
+      options: METHODS.map((value) => ({ value, label: value }))
+    },
+    { key: "path", label: "Path", type: "string", required: true, hint: "e.g. /events/evt_1/tickets. See docs.cohost.vip." },
+    { key: "query", label: "Query", type: "json", hint: 'e.g. { "status": "live" }' },
+    { key: "body", label: "Body", type: "json" }
+  ],
+  output: [{ key: "result", type: "object", label: "The API's answer" }],
+  async execute(input, ctx) {
+    const method = String(input.method ?? "GET").toUpperCase();
+    if (!METHODS.includes(method)) throw new TypeError(`Method: expected one of ${METHODS.join(", ")}.`);
+    const path = String(input.path ?? "").trim();
+    if (!/^\/(?!\/)/.test(path) || path.includes("\\") || /(^|\/)(\.|%2e){1,2}(\/|$|\?)/i.test(path)) {
+      throw new TypeError("Path: start with /, relative to the API, e.g. /events.");
+    }
+    const body = method === "GET" || input.body === void 0 || input.body === "" ? void 0 : jsonValue("Body", input.body);
+    ctx.log("info", `${method} ${path.split("?")[0]}`);
+    const result = await new CohostClient(ctx).request(path, {
+      method,
+      query: jsonObject("Query", input.query),
+      ...body === void 0 ? {} : { body }
+    });
+    return { result: result ?? null };
+  }
+};
+var api_request_default = apiRequest;
 
 // lib/friendly.ts
 var AMOUNT = /^([A-Za-z]{3}),(-?\d+)$/;
@@ -5103,8 +6994,8 @@ function relative(epoch, now, locale) {
   const largest = COMPACT.find(([key]) => units[key] !== 0);
   const amount = largest ? units[largest[0]] : units.seconds;
   const display = largest ? amount > 0 ? `in ${amount}${largest[1]}` : `${-amount}${largest[1]} ago` : "now";
-  const text = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(amount, largest ? largest[2] : "second");
-  return { display, text, isPast: ms < 0, ...units };
+  const text3 = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(amount, largest ? largest[2] : "second");
+  return { display, text: text3, isPast: ms < 0, ...units };
 }
 function friendlyDate(raw, epoch, timezone, locale, now) {
   const date = new Date(epoch);
@@ -5270,6 +7161,7 @@ var friendlyParam = {
   label: "Friendly Format",
   type: "boolean",
   default: false,
+  advanced: true,
   hint: 'Return amounts and dates pre-formatted (e.g. costs.total.display \u2192 "$55") instead of "USD,5500" and ISO strings.'
 };
 function withFriendlyOutput(action) {
@@ -5280,6 +7172,163 @@ function withFriendlyOutput(action) {
     async execute(input, ctx) {
       const result = await action.execute(input, ctx);
       return input?.friendly === true ? friendlyData(result) : result;
+    }
+  };
+}
+
+// lib/pickers.ts
+var EVENT_KEYS = ["event", "eventId"];
+var TICKET_KEYS = ["ticket", "offeringId"];
+var FORM_KEY = "form";
+var MAX_OPTIONS = 1e3;
+var CHANNEL_PAGE = 100;
+var MAX_FORM_PAGES = 10;
+var text2 = (v) => typeof v === "string" ? v.trim() : "";
+var rowsOf = (v) => {
+  const list = Array.isArray(v) ? v : v?.results ?? v?.items;
+  return Array.isArray(list) ? list.filter((r) => typeof r === "object" && r !== null && !!text2(r.id)) : [];
+};
+function dayOf(start, tz) {
+  const date = new Date(text2(start));
+  if (Number.isNaN(date.getTime())) return "";
+  const format = (timeZone) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone }).format(date);
+  try {
+    return format(text2(tz) || "UTC");
+  } catch {
+    return format("UTC");
+  }
+}
+var NOTABLE_EVENT = /* @__PURE__ */ new Set(["draft", "queued", "canceled", "archived"]);
+function distinct(options) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const { label } of options) seen.set(label, (seen.get(label) ?? 0) + 1);
+  return options.map((o2) => seen.get(o2.label) > 1 ? { ...o2, label: `${o2.label} \xB7 ${o2.value}` } : o2);
+}
+function eventOptions(events, now = Date.now()) {
+  const startOf = (e) => Date.parse(text2(e.start));
+  const options = rowsOf(events).sort((a2, b2) => {
+    const [x, y] = [startOf(a2), startOf(b2)];
+    if (Number.isNaN(x) || Number.isNaN(y)) return Number(Number.isNaN(x)) - Number(Number.isNaN(y));
+    const [xPast, yPast] = [x < now, y < now];
+    if (xPast !== yPast) return Number(xPast) - Number(yPast);
+    return xPast ? y - x : x - y;
+  }).slice(0, MAX_OPTIONS).map((e) => {
+    const id2 = text2(e.id);
+    const status = text2(e.status);
+    const label = [text2(e.name) || id2, dayOf(e.start, e.tz), NOTABLE_EVENT.has(status) ? status : ""];
+    return { value: id2, label: label.filter(Boolean).join(" \xB7 "), description: id2 };
+  });
+  return distinct(options);
+}
+var ticketOptions = (tickets) => distinct(rowsOf(tickets).filter((t) => t.status !== "deleted").slice(0, MAX_OPTIONS).map((t) => {
+  const id2 = text2(t.id);
+  const status = text2(t.status);
+  return {
+    value: id2,
+    label: [text2(t.name) || id2, status && status !== "live" ? status : ""].filter(Boolean).join(" \xB7 "),
+    description: id2
+  };
+}));
+async function loadEvents(client, channelId2) {
+  if (!channelId2) {
+    return eventOptions(
+      await client.request("/events", { query: { mode: "edit", orderBy: "start", order: "desc", size: MAX_OPTIONS } })
+    );
+  }
+  const page = (offset) => client.request(channelPath(channelId2, "events"), {
+    query: { orderBy: "start", order: "desc", limit: CHANNEL_PAGE, offset }
+  });
+  const first = await page(0);
+  const total = Math.min(first?.total ?? 0, MAX_OPTIONS);
+  const offsets = [];
+  for (let offset = CHANNEL_PAGE; offset < total; offset += CHANNEL_PAGE) offsets.push(offset);
+  const rest = await Promise.all(offsets.map(page));
+  return eventOptions([first, ...rest].flatMap(rowsOf));
+}
+async function loadTickets(client, event) {
+  if (!event || event.includes(",")) return [];
+  const id2 = resourceId(event, "events").replace(/^evt_/, "");
+  return ticketOptions(await client.request(`/events/${encodeURIComponent(id2)}/tickets`, { query: { status: "all" } }));
+}
+var formOptions = (forms) => distinct(rowsOf(forms).slice(0, MAX_OPTIONS).map((f) => {
+  const id2 = text2(f.id);
+  return { value: id2, label: [text2(f.name) || id2, f.publishedVersion ? "" : "draft"].filter(Boolean).join(" \xB7 "), description: id2 };
+}));
+async function loadForms(client) {
+  const forms = [];
+  let cursor2;
+  for (let page = 0; page < MAX_FORM_PAGES; page++) {
+    const answer = await client.request("/forms", { query: { cursor: cursor2 } });
+    forms.push(...rowsOf(answer?.forms));
+    cursor2 = answer?.nextCursor ?? void 0;
+    if (!cursor2) break;
+  }
+  return formOptions(forms);
+}
+var resolverFor = (eventKey, ofChannel) => async (input, ctx) => {
+  const client = new CohostClient(ctx);
+  const load = (key) => {
+    if (key === "channelId") return client.request("/company/sales-channels").then(channelOptions);
+    if (key === FORM_KEY) return loadForms(client);
+    if (!eventKey) return;
+    if (key === eventKey) return loadEvents(client, ofChannel ? text2(input.form.channelId) : "");
+    if (TICKET_KEYS.includes(key)) return loadTickets(client, text2(input.form[eventKey]));
+  };
+  const fields = {};
+  await Promise.all(input.fields.map(async (key) => {
+    try {
+      const options = await load(key);
+      if (options) fields[key] = { options };
+    } catch (error) {
+      fields[key] = { error: error instanceof Error ? error.message : String(error) };
+    }
+  }));
+  return { fields };
+};
+function withPickers(action) {
+  const params = action.params ?? [];
+  const event = params.find((p) => EVENT_KEYS.includes(p.key) && p.type === "string");
+  const form = params.find((p) => p.key === FORM_KEY && p.type === "string");
+  if (!event && !form) return action;
+  const ticket = event && params.find((p) => TICKET_KEYS.includes(p.key) && p.type === "string");
+  const ofChannel = action.resource === "channel" && params.some((p) => p.key === "channelId");
+  const picker = (p) => {
+    if (p === event) {
+      return {
+        ...p,
+        placeholder: "Pick an event, or type its ID or URN",
+        options: { source: "resolveFields", ...ofChannel ? { refreshOn: ["channelId"] } : {} },
+        config: { ...p.config, allowCustom: true }
+      };
+    }
+    if (p === form) {
+      return {
+        ...p,
+        placeholder: "Pick a form, or type its ID",
+        options: { source: "resolveFields" },
+        config: { ...p.config, allowCustom: true }
+      };
+    }
+    if (event && p === ticket) {
+      return {
+        ...p,
+        placeholder: "Pick a ticket, or type its ID or URN",
+        options: { source: "resolveFields", refreshOn: [event.key] },
+        config: { ...p.config, allowCustom: true },
+        showIf: { field: event.key, truthy: true }
+      };
+    }
+    return p;
+  };
+  return {
+    ...action,
+    params: params.map(picker),
+    resolveFields: resolverFor(event?.key, ofChannel),
+    execute(input, ctx) {
+      if (event && ticket && text2(input?.[ticket.key]) && !text2(input?.[event.key])) {
+        throw new TypeError(`${ticket.label}: choose its event too.`);
+      }
+      return action.execute(input, ctx);
     }
   };
 }
@@ -5340,28 +7389,19 @@ var index_default = {
     update_price_formula_default,
     delete_price_formula_default,
     assign_price_formula_default,
-    // forms
-    list_forms_default,
-    get_form_default,
-    create_form_default,
-    update_form_default,
-    save_form_draft_default,
-    publish_form_default,
-    send_form_default,
-    ask_form_default,
-    list_form_asks_default,
-    update_form_ask_default,
-    stop_asking_form_default,
-    list_form_requirements_default,
-    exempt_from_form_default,
-    remove_form_exemption_default,
-    create_form_link_default,
-    list_form_links_default,
-    revoke_form_link_default,
-    list_form_submissions_default,
-    get_form_submission_default,
-    review_form_submission_default,
-    delete_form_submission_files_default,
+    // the rest of each domain: refunds, balances, groups, fees, series, tables, …
+    ...event_operations_default,
+    ...order_operations_default,
+    ...pricing_default,
+    ...channel_operations_default,
+    // forms and their responses
+    ...forms_default,
+    get_form_response_file_default,
+    // people
+    ...contacts_default,
+    ...waitlists_default,
+    // reports, webhooks, files, company, search
+    ...company_operations_default,
     // users
     get_me_default,
     get_user_default,
@@ -5376,10 +7416,12 @@ var index_default = {
     remove_urn_default,
     sync_object_default,
     create_urn_default,
+    // anything else
+    api_request_default,
     // formatting
     friendly_value_default,
     friendly_data_default
-  ].map(withFriendlyOutput),
+  ].map(withPickers).map(withFriendlyOutput).map(withEmptyOption),
   triggers: [
     order_placed_default,
     order_changed_default,
@@ -5387,7 +7429,7 @@ var index_default = {
     event_changed_default,
     ticket_changed_default,
     attendee_changed_default,
-    form_submitted_default,
+    form_response_changed_default,
     object_changed_default,
     channel_event_changed_default,
     channel_changed_default
