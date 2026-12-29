@@ -1756,7 +1756,7 @@ function endpoint(spec) {
       for (const param of params) {
         if (pathKeys.includes(param.key)) continue;
         let raw = input[param.key];
-        if (param.key === "size" && input.page && !raw) raw = DEFAULT_PAGE_SIZE;
+        if (param.key === "size" && input.page && !raw && spec.query?.size === void 0) raw = DEFAULT_PAGE_SIZE;
         if (param.collection && !param.format && typeof raw === "string" && raw) {
           raw = resourceId(raw.trim(), param.collection);
         }
@@ -5650,7 +5650,15 @@ var attachmentOutput = [
   out.b("required", "Required"),
   out.b("review", "Needs review"),
   out.b("holdTickets", "Holds tickets"),
-  out.b("holdCheckIn", "Holds check-in")
+  out.b("holdCheckIn", "Holds check-in"),
+  out.s("createdAt", "Attached at"),
+  out.s("appliesFrom", "Applies from")
+];
+var ASK_OPTIONS = [
+  ["attendee", "Every attendee"],
+  ["order", "Each order, once"],
+  ["self", "The target itself"],
+  ["manual", "Only those you send it to (events only)"]
 ];
 var definition = (required) => [
   json("definition", "Fields", { as: "form", required, hint: 'JSON Schema of the questions: { type: "object", properties: { \u2026 }, additionalProperties: false }.' }),
@@ -5766,12 +5774,7 @@ var forms_default = [
     params: [
       formId,
       target,
-      select("ask", "Who Completes It", [
-        ["attendee", "Every attendee"],
-        ["order", "Each order, once"],
-        ["self", "The target itself"],
-        ["manual", "Only those you send it to (events only)"]
-      ], { required: true, default: "attendee" }),
+      select("ask", "Who Completes It", ASK_OPTIONS, { required: true, default: "attendee" }),
       ...attachmentRules
     ],
     output: attachmentOutput
@@ -5785,12 +5788,17 @@ var forms_default = [
     params: [
       optionalForm,
       optionalTarget,
-      flag("under", "Include What Is Under It", { hint: "With an event: also its tickets, orders and attendees." })
+      flag("under", "Include What Is Under It", { hint: "With an event: also its tickets, orders and attendees." }),
+      datetime("attachedFrom", "Attached After", { row: "dates", hint: "Attached at or after this time. UTC unless it names a zone." }),
+      datetime("attachedTo", "Attached Before", { row: "dates", hint: "Attached before this time." }),
+      ...pages.map((p) => p.key === "size" ? { ...p, hint: "Results per page, up to 100. 100 when empty." } : p),
+      select("ask", "Who Completes It", ASK_OPTIONS, { advanced: true }),
+      select("required", "Required", [["true", "Required only"], ["false", "Optional only"]], { advanced: true })
     ],
-    list: "",
-    output: [
-      out.results("Attachments", attachmentOutput)
-    ]
+    // The API returns every attachment at once when no size is sent.
+    query: { size: "100" },
+    list: "results",
+    output: [out.results("Attachments", attachmentOutput), ...out.pagination, out.b("pagination.hasMore", "Has more pages")]
   }),
   endpoint({
     key: "list-form-events",
